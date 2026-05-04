@@ -303,6 +303,109 @@ Returns the resolved organization (with the user's `role` from the pivot). Usefu
 
 ---
 
+## Role-Based Access Control (RBAC)
+
+CLAUDE.md mandates three rules:
+
+> - Use permissions, not hardcoded roles
+> - Enforce via middleware/policies
+> - Never trust frontend authorization
+
+PetHaven enforces all three:
+
+### Schema
+
+| Table | Purpose |
+|---|---|
+| `roles` | Four global roles (`owner`, `admin`, `vet`, `breeder`) |
+| `permissions` | Six global permissions (`create_pet`, `update_pet`, `delete_pet`, `create_post`, `delete_post`, `manage_users`) |
+| `role_permissions` | M:N mapping (composite primary key on both FKs, both `cascadeOnDelete`) |
+| `organization_users.role_id` | FK → `roles.id`, **`restrictOnDelete`** (cascade would silently delete members when a role is removed) |
+
+Seeded by [`RolesAndPermissionsSeeder`](database/seeders/RolesAndPermissionsSeeder.php) on every `php artisan migrate:fresh --seed` (and on every test run via `protected $seed = true` in the base TestCase).
+
+### Permission matrix (current)
+
+|  | `create_pet` | `update_pet` | `delete_pet` | `create_post` | `delete_post` | `manage_users` |
+|---|:---:|:---:|:---:|:---:|:---:|:---:|
+| `owner`   | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `admin`   | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `vet`     | ✓ | ✓ |   | ✓ |   |   |
+| `breeder` | ✓ | ✓ | ✓ | ✓ |   |   |
+
+To change a role's permissions, edit `RolesAndPermissionsSeeder::ROLE_PERMISSIONS` and run `php artisan db:seed --class=RolesAndPermissionsSeeder` — `sync()` is used so the mapping converges to whatever the seeder declares.
+
+### Permission resolution
+
+`User::hasPermission(string $slug, ?Organization $org = null): bool` is the single decision point. It:
+
+1. Uses the explicit `$org` argument if provided, else the tenant resolved by the `tenant` middleware.
+2. Returns `false` if no tenant context is available (lets middleware decide the right HTTP status).
+3. Looks up the user's role via `organization_users.role_id`, then the role's permissions.
+4. **Memoizes per-request**, keyed by org id, so repeated checks in one request hit the DB once.
+
+```php
+// app/Models/User.php (excerpt)
+public function hasPermission(string $permissionSlug, ?Organization $organization = null): bool
+{
+    $organization ??= app(TenantManager::class)->get();
+    if ($organization === null) {
+        return false;
+    }
+    // ... cached lookup of role.permissions ...
+}
+```
+
+### Middleware: `permission:<slug>`
+
+```php
+Route::middleware(['auth:sanctum', 'tenant', 'permission:delete_pet'])
+    ->delete('pets/{pet}', [PetController::class, 'destroy']);
+```
+
+Each invocation checks ONE permission. Stack the middleware to require multiple (AND semantics). Failure modes:
+
+| Condition | HTTP | Notes |
+|---|:---:|---|
+| No bearer token | `401` | Stopped earlier by `auth:sanctum` |
+| No tenant resolved | `403` | "Permission checks require a resolved tenant" — programmer error (forgot the `tenant` middleware) |
+| User lacks the permission | `403` | "Missing permission: …" |
+
+### Assigning roles
+
+```http
+POST /api/v1/organization/members
+Authorization: Bearer <token>
+X-Organization-ID: 42
+Content-Type: application/json
+
+{
+  "user_id": 5,
+  "role": "vet"
+}
+```
+
+→ `201 Created`
+
+```json
+{
+  "data": {
+    "user": { "id": 5, "name": "...", "email": "..." },
+    "role": "vet"
+  }
+}
+```
+
+The endpoint is gated by `permission:manage_users` and the org is read from the resolved tenant (never from URL/body — CLAUDE.md "Never trust frontend authorization").
+
+Behaviour:
+
+- **Idempotent** by `(organization, user)`: re-posting with a different role is treated as a role change (single membership row).
+- **Validation:** `user_id` must exist in `users`; `role` must exist in `roles`.
+- **Service layer:** `MembershipService::attach()` / `changeRole()` / `detach()`. Future events (`MemberAdded`, `MemberRoleChanged`) plug in here.
+
+---
+
 ## Configuration
 
 All environment variables live in `.env` (template: `.env.example`). Notable groups:

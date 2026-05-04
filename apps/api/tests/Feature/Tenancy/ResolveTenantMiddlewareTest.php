@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature\Tenancy;
 
 use App\Models\Organization;
+use App\Models\Role;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Symfony\Component\HttpFoundation\Response;
@@ -34,9 +35,12 @@ class ResolveTenantMiddlewareTest extends TestCase
         $this->secondaryOrg = Organization::factory()->create();
         $this->unrelatedOrg = Organization::factory()->create();
 
+        $ownerRoleId = Role::query()->where('slug', 'owner')->firstOrFail()->id;
+        $vetRoleId = Role::query()->where('slug', 'vet')->firstOrFail()->id;
+
         $this->user->organizations()->attach([
-            $this->primaryOrg->id => ['role' => 'owner'],
-            $this->secondaryOrg->id => ['role' => 'vet'],
+            $this->primaryOrg->id => ['role_id' => $ownerRoleId],
+            $this->secondaryOrg->id => ['role_id' => $vetRoleId],
         ]);
 
         $this->token = $this->user->createToken('tenant-test')->plainTextToken;

@@ -3,6 +3,7 @@
 namespace App\Models;
 
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
+use App\Tenancy\TenantManager;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -59,7 +60,7 @@ class User extends Authenticatable
     public function organizations(): BelongsToMany
     {
         return $this->belongsToMany(Organization::class, 'organization_users')
-            ->withPivot('role')
+            ->withPivot('role_id')
             ->withTimestamps();
     }
 
@@ -82,5 +83,67 @@ class User extends Authenticatable
     public function belongsToOrganization(int $organizationId): bool
     {
         return $this->organizations()->whereKey($organizationId)->exists();
+    }
+
+    /**
+     * The role this user holds inside the given organisation.
+     *
+     * Returns null if the user is not a member of that organisation.
+     */
+    public function roleInOrganization(int $organizationId): ?Role
+    {
+        $pivot = $this->organizations()
+            ->whereKey($organizationId)
+            ->first()
+            ?->pivot;
+
+        return $pivot ? Role::find($pivot->role_id) : null;
+    }
+
+    /**
+     * Per-request memo of "permissions this user has in this tenant",
+     * keyed by organisation id. Avoids re-querying the role+permission
+     * tables on every middleware/policy check.
+     *
+     * @var array<int, array<int, true>>
+     */
+    private array $permissionCache = [];
+
+    /**
+     * Permission check (CLAUDE.md: "Use permissions, not hardcoded roles").
+     *
+     * Resolution order: explicit `$organization` argument → current
+     * tenant resolved by the `tenant` middleware via {@see TenantManager}.
+     * Returns false (not throw) when no tenant context is available —
+     * keep middleware in charge of producing the right HTTP response.
+     */
+    public function hasPermission(string $permissionSlug, ?Organization $organization = null): bool
+    {
+        $organization ??= app(TenantManager::class)->get();
+
+        if ($organization === null) {
+            return false;
+        }
+
+        $orgId = $organization->id;
+
+        if (! isset($this->permissionCache[$orgId])) {
+            $role = $this->roleInOrganization($orgId);
+
+            if ($role === null) {
+                $this->permissionCache[$orgId] = [];
+
+                return false;
+            }
+
+            $this->permissionCache[$orgId] = $role
+                ->permissions()
+                ->pluck('slug')
+                ->flip()
+                ->map(fn () => true)
+                ->all();
+        }
+
+        return isset($this->permissionCache[$orgId][$permissionSlug]);
     }
 }

@@ -1,23 +1,25 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Database\Seeders;
 
-use App\Models\User;
-// use Illuminate\Database\Console\Seeds\WithoutModelEvents;
 use Illuminate\Database\Seeder;
 
+/**
+ * Always-run seeders. RBAC is required reference data — without it
+ * memberships can't be created (FK to roles).
+ *
+ * Tests automatically run this seeder when `protected $seed = true;`
+ * is set on the base TestCase. For manual local data, pass `--seeder`
+ * or run individual seeders with `php artisan db:seed --class=...`.
+ */
 class DatabaseSeeder extends Seeder
 {
-    /**
-     * Seed the application's database.
-     */
     public function run(): void
     {
-        // User::factory(10)->create();
-
-        User::factory()->create([
-            'name' => 'Test User',
-            'email' => 'test@example.com',
+        $this->call([
+            RolesAndPermissionsSeeder::class,
         ]);
     }
 }

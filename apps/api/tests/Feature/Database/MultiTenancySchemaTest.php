@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Database;
 
+use App\Models\Role;
 use App\Models\User;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -110,7 +111,7 @@ class MultiTenancySchemaTest extends TestCase
     /**
      * @return array{0: int, 1: int} [orgId, userId]
      */
-    private function createOrgAndMembership(string $role = 'owner'): array
+    private function createOrgAndMembership(string $roleSlug = 'owner'): array
     {
         $orgId = DB::table('organizations')->insertGetId([
             'name' => 'Acme Vets',
@@ -120,11 +121,12 @@ class MultiTenancySchemaTest extends TestCase
         ]);
 
         $user = User::factory()->create();
+        $roleId = Role::query()->where('slug', $roleSlug)->firstOrFail()->id;
 
         DB::table('organization_users')->insert([
             'organization_id' => $orgId,
             'user_id' => $user->id,
-            'role' => $role,
+            'role_id' => $roleId,
             'created_at' => now(),
             'updated_at' => now(),
         ]);

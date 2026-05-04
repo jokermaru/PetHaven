@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\MembershipController;
 use App\Http\Controllers\Api\UserController;
 use Illuminate\Support\Facades\Route;
 
@@ -70,5 +71,10 @@ Route::prefix('v1')->group(function (): void {
     Route::middleware(['auth:sanctum', 'tenant'])->group(function (): void {
         Route::get('auth/me/organization', [AuthController::class, 'currentOrganization'])
             ->name('auth.me.organization');
+
+        // Membership management — gated by manage_users permission.
+        Route::post('organization/members', [MembershipController::class, 'store'])
+            ->middleware('permission:manage_users')
+            ->name('organization.members.store');
     });
 });
