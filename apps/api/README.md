@@ -510,18 +510,124 @@ User (Eloquent)           (HasApiTokens, password cast)
 
 ---
 
+## Pets
+
+The first real tenant-owned aggregate. Demonstrates the full stack working together: Sanctum auth → tenant resolution → RBAC → repository/service/controller.
+
+### Schema (`pets` table)
+
+| Column            | Type        | Notes                                               |
+|-------------------|-------------|-----------------------------------------------------|
+| `id`              | bigint      | PK                                                  |
+| `organization_id` | FK → orgs   | `cascadeOnDelete` — auto-filled by `BelongsToTenant` |
+| `owner_user_id`   | FK → users  | `cascadeOnDelete` — defaults to acting user         |
+| `name`            | string(120) | required                                            |
+| `species`         | string(32)  | enum: dog, cat, bird, rabbit, reptile, fish, other  |
+| `breed`           | string(120) | nullable                                            |
+| `date_of_birth`   | date        | nullable, must be ≤ today                           |
+| `sex`             | string(16)  | enum: male, female, unknown — defaults to `unknown` |
+| `photo_url`       | string(1024)| nullable, validated as URL                          |
+| `notes`           | text        | nullable, max 5000 chars                            |
+| `deleted_at`      | timestamp   | soft deletes (recoverable)                          |
+
+`species` and `sex` are enforced **application-side** via `App\Enums\PetSpecies` and `App\Enums\PetSex` (CLAUDE.md > DATABASE RULES: "No business logic in DB"). Adding a species is a one-line PHP change rather than a migration.
+
+### Endpoints
+
+All routes require `auth:sanctum` + `tenant`. Writes are gated by per-verb permissions from CLAUDE.md > RBAC.
+
+| Method | Path                       | Permission     | Notes                                       |
+|--------|----------------------------|----------------|---------------------------------------------|
+| GET    | `/api/v1/pets`             | —              | Paginated, scoped to current tenant         |
+| GET    | `/api/v1/pets/{pet}`       | —              | 404 if pet lives in another tenant          |
+| POST   | `/api/v1/pets`             | `create_pet`   | `owner_user_id` defaults to acting user     |
+| PATCH  | `/api/v1/pets/{pet}`       | `update_pet`   | Can transfer ownership to another member    |
+| DELETE | `/api/v1/pets/{pet}`       | `delete_pet`   | Soft delete (sets `deleted_at`), returns 204 |
+
+Reads are open to **any tenant member**: CLAUDE.md does not define a `view_pet` permission, so listing/viewing is implicit for org members.
+
+### Create example
+
+```http
+POST /api/v1/pets
+Authorization: Bearer 1|XXXXXXXXXXXXX
+X-Organization-ID: 42
+Content-Type: application/json
+
+{
+  "name": "Mochi",
+  "species": "cat",
+  "breed": "Ragdoll",
+  "date_of_birth": "2022-03-15",
+  "sex": "female"
+}
+```
+
+→ `201 Created`
+
+```json
+{
+  "data": {
+    "id": 7,
+    "organization_id": 42,
+    "owner_user_id": 1,
+    "name": "Mochi",
+    "species": "cat",
+    "breed": "Ragdoll",
+    "date_of_birth": "2022-03-15",
+    "sex": "female",
+    "photo_url": null,
+    "notes": null,
+    "created_at": "2026-05-04T14:42:00+00:00",
+    "updated_at": "2026-05-04T14:42:00+00:00"
+  }
+}
+```
+
+### Tenant isolation guarantees
+
+- `BelongsToTenant` adds a global query scope filtering every read by `organization_id`.
+- The same trait auto-fills `organization_id` on insert from the resolved tenant — clients **cannot** spoof it via the request body (the FormRequest also strips it from `validated()`).
+- Cross-tenant reads/updates/deletes return `404 Not Found` (the row is invisible to the query, so `findOrFail` raises `ModelNotFoundException`). The same indistinguishable-not-found semantics protect against tenant enumeration.
+- Verified end-to-end by `tests/Feature/Pet/PetTenantIsolationTest.php`.
+
+### Layered structure
+
+```
+HTTP request
+   │
+   ▼
+PetController                (HTTP transport only — apiResource verbs)
+   │   ├── StorePetRequest / UpdatePetRequest   (validation,
+   │   │                                          tenant-scoped owner check)
+   │   └── PetResource                           (response shape, enum → string)
+   │
+   ▼
+PetService                   (defaults owner = acting user, transactional
+   │                          create, future PetCreated event)
+   │
+   ▼
+PetRepositoryInterface       (Eloquent impl; tenant scoping inherited
+   │                          from BelongsToTenant — no override needed)
+   │
+   ▼
+Pet (Eloquent)               (BelongsToTenant, SoftDeletes, enum casts)
+```
+
+---
+
 ## What's intentionally **not** here yet
 
 The following are deferred to dedicated tickets:
 
 - Email verification (`MustVerifyEmail`)
 - Password reset flow
-- RBAC permissions and policies (the auth layer is in place; the *authorisation* layer is not)
-- Organisations + multi-tenancy migrations
+- Laravel Policies (the permission middleware is in place; row-level policies — e.g. "vet can update any pet, but only owners can transfer it" — are not yet wired up)
 - Stripe billing integration
 - WebSocket / chat plumbing
 - AI service client
-- Per-domain repositories and services (Pet, Post, Conversation, …)
+- Remaining domain aggregates (Post, Comment, Conversation, PetHealthRecord)
+- `pet_health_records` and the rest of the medical history schema
 - Docker / Kubernetes manifests (live in `infrastructure/`)
 
 ---

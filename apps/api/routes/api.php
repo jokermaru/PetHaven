@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\MembershipController;
+use App\Http\Controllers\Api\PetController;
 use App\Http\Controllers\Api\UserController;
 use Illuminate\Support\Facades\Route;
 
@@ -76,5 +77,36 @@ Route::prefix('v1')->group(function (): void {
         Route::post('organization/members', [MembershipController::class, 'store'])
             ->middleware('permission:manage_users')
             ->name('organization.members.store');
+
+        /*
+        |------------------------------------------------------------------
+        | Pets — first real tenant-owned aggregate
+        |
+        | Reads are open to any tenant member (CLAUDE.md does not define
+        | a `view_pet` permission). Writes are gated per verb against the
+        | RBAC permissions defined in CLAUDE.md > RBAC.
+        |------------------------------------------------------------------
+        */
+        Route::prefix('pets')->name('pets.')->group(function (): void {
+            Route::get('/', [PetController::class, 'index'])->name('index');
+
+            Route::get('{pet}', [PetController::class, 'show'])
+                ->whereNumber('pet')
+                ->name('show');
+
+            Route::post('/', [PetController::class, 'store'])
+                ->middleware('permission:create_pet')
+                ->name('store');
+
+            Route::patch('{pet}', [PetController::class, 'update'])
+                ->whereNumber('pet')
+                ->middleware('permission:update_pet')
+                ->name('update');
+
+            Route::delete('{pet}', [PetController::class, 'destroy'])
+                ->whereNumber('pet')
+                ->middleware('permission:delete_pet')
+                ->name('destroy');
+        });
     });
 });

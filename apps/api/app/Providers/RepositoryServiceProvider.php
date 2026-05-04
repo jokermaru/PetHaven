@@ -32,6 +32,8 @@ class RepositoryServiceProvider extends ServiceProvider
             => \App\Repositories\Eloquent\EloquentUserRepository::class,
         \App\Repositories\Contracts\OrganizationRepositoryInterface::class
             => \App\Repositories\Eloquent\EloquentOrganizationRepository::class,
+        \App\Repositories\Contracts\PetRepositoryInterface::class
+            => \App\Repositories\Eloquent\EloquentPetRepository::class,
     ];
 
     /**
