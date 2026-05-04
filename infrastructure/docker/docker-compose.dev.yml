@@ -1,0 +1,64 @@
+# PetHaven local development infrastructure
+#
+# Brings up the dev databases used by `apps/api`. Production uses
+# Kubernetes manifests (under infrastructure/kubernetes/) — this file
+# is for local development only.
+#
+# Usage (from repo root):
+#   docker compose -f infrastructure/docker/docker-compose.dev.yml up -d
+#   docker compose -f infrastructure/docker/docker-compose.dev.yml down
+#   docker compose -f infrastructure/docker/docker-compose.dev.yml logs -f mysql
+#
+# Why port 3307 (not 3306)?
+#   Many devs already have MySQL/MariaDB running on the host's 3306
+#   (homebrew, DBngin, etc.). 3307 keeps PetHaven's stack isolated.
+#   Update apps/api/.env's DB_PORT to match if you change this.
+
+name: pethaven
+
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: pethaven-mysql
+    restart: unless-stopped
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: pethaven
+      MYSQL_USER: pethaven
+      MYSQL_PASSWORD: secret
+    ports:
+      - "3307:3306"
+    volumes:
+      - pethaven_mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-proot"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 20s
+
+  # Redis is wired into apps/api/.env (REDIS_HOST/PORT) but not yet the
+  # active driver — uncomment when chat/queues land. See CLAUDE.md.
+  #
+  # redis:
+  #   image: redis:7-alpine
+  #   container_name: pethaven-redis
+  #   restart: unless-stopped
+  #   ports:
+  #     - "6380:6379"
+  #   volumes:
+  #     - pethaven_redis_data:/data
+  #   healthcheck:
+  #     test: ["CMD", "redis-cli", "ping"]
+  #     interval: 5s
+  #     timeout: 3s
+  #     retries: 10
+
+volumes:
+  pethaven_mysql_data:
+    name: pethaven_mysql_data
+  # pethaven_redis_data:
+  #   name: pethaven_redis_data

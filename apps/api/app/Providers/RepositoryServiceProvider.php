@@ -28,7 +28,19 @@ class RepositoryServiceProvider extends ServiceProvider
      * @var array<class-string, class-string>
      */
     public array $bindings = [
-        // Add concrete repository bindings here as they are introduced.
+        \App\Repositories\Contracts\UserRepositoryInterface::class
+            => \App\Repositories\Eloquent\EloquentUserRepository::class,
+        \App\Repositories\Contracts\OrganizationRepositoryInterface::class
+            => \App\Repositories\Eloquent\EloquentOrganizationRepository::class,
+    ];
+
+    /**
+     * Singletons (request-scoped state holders).
+     *
+     * @var array<class-string, class-string>
+     */
+    public array $singletons = [
+        \App\Tenancy\TenantManager::class => \App\Tenancy\TenantManager::class,
     ];
 
     public function register(): void

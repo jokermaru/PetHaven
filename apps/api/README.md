@@ -27,9 +27,11 @@ composer install
 cp .env.example .env
 php artisan key:generate
 
-# 3. Update DB credentials in .env (DB_DATABASE, DB_USERNAME, DB_PASSWORD)
+# 3. Bring up the local development database (MySQL in Docker)
+#    See the "Local development DB" section below for details.
+docker compose -f ../../infrastructure/docker/docker-compose.dev.yml up -d
 
-# 4. Create the database, then run migrations
+# 4. Run migrations
 php artisan migrate
 
 # 5. Start the dev server
@@ -37,6 +39,33 @@ php artisan serve
 ```
 
 Health check: `GET /up` (provided by Laravel).
+
+### Local development DB
+
+PetHaven targets MySQL in production (per CLAUDE.md). For local development, a Docker-Compose stack lives at [`infrastructure/docker/docker-compose.dev.yml`](../../infrastructure/docker/docker-compose.dev.yml):
+
+```bash
+# From the repo root:
+docker compose -f infrastructure/docker/docker-compose.dev.yml up -d   # start
+docker compose -f infrastructure/docker/docker-compose.dev.yml ps       # status
+docker compose -f infrastructure/docker/docker-compose.dev.yml logs -f  # tail logs
+docker compose -f infrastructure/docker/docker-compose.dev.yml down     # stop (preserves data)
+docker compose -f infrastructure/docker/docker-compose.dev.yml down -v  # stop + wipe data
+```
+
+| Setting | Value | Notes |
+|---------|-------|-------|
+| Image    | `mysql:8.0` | pinned for stability |
+| Host     | `127.0.0.1` | |
+| **Port** | **`3307`**  | not `3306` — avoids clashing with host MySQL/MariaDB |
+| Database | `pethaven`  | |
+| Username | `pethaven`  | |
+| Password | `secret`    | |
+| Volume   | `pethaven_mysql_data` | named volume — survives container removal |
+
+If port 3306 is free on your machine and you'd rather use it, edit `docker-compose.dev.yml` and your local `.env` to match.
+
+> **Tests don't need this.** The test suite uses in-memory SQLite (configured in `phpunit.xml`). `php artisan test` runs against an empty :memory: DB regardless of whether MySQL is up.
 
 ---
 
@@ -64,45 +93,213 @@ Eloquent Model    ──── persistence
 
 ```
 app/
-├── Http/                     Controllers, requests, middleware
-├── Models/                   Eloquent models
+├── Http/
+│   ├── Controllers/
+│   │   ├── Controller.php              ← base controller
+│   │   └── Api/
+│   │       └── UserController.php      ← example THIN controller
+│   ├── Requests/
+│   │   └── UpdateUserRequest.php       ← validation lives here, not in controllers
+│   └── Resources/
+│       └── UserResource.php            ← response shaping (hides password, etc.)
+├── Models/
+│   └── User.php                        ← Eloquent model
 ├── Providers/
 │   ├── AppServiceProvider.php
 │   └── RepositoryServiceProvider.php   ← interface → concrete bindings
 ├── Repositories/
 │   ├── Contracts/
-│   │   └── RepositoryInterface.php     ← generic CRUD contract
-│   ├── Eloquent/                       ← concrete repositories live here
+│   │   ├── RepositoryInterface.php     ← generic CRUD contract
+│   │   └── UserRepositoryInterface.php ← per-aggregate query methods
+│   ├── Eloquent/
+│   │   └── EloquentUserRepository.php  ← concrete implementation
 │   └── BaseRepository.php              ← default Eloquent implementation
 └── Services/
-    ├── Contracts/                      ← optional service interfaces
-    └── BaseService.php                 ← base class for services
+    ├── BaseService.php                 ← base class for services
+    └── UserService.php                 ← example business logic
 ```
 
-### Adding a new feature
+### Worked example: User (Controller → Service → Repository)
 
-For example, adding **Pets**:
+The `User` aggregate is wired end-to-end as a reference. New aggregates (Pet, Post, Conversation, …) follow exactly the same shape.
 
-1. Create the migration and Eloquent model: `app/Models/Pet.php`.
-2. Define a contract: `app/Repositories/Contracts/PetRepositoryInterface.php` (extends `RepositoryInterface`).
-3. Implement it: `app/Repositories/Eloquent/EloquentPetRepository.php` (extends `BaseRepository`, returns `Pet::class` from `model()`).
-4. Bind interface → implementation in `RepositoryServiceProvider::$bindings`.
-5. Create the service: `app/Services/PetService.php` (extends `BaseService`, type-hints `PetRepositoryInterface`).
-6. Inject the service into the controller; the controller only validates input and shapes responses.
+**1. Repository contract** — what the rest of the app sees:
 
-### Multi-tenancy
-
-CLAUDE.md mandates that **every business record carries `organization_id`**. Concrete repositories enforce this by overriding `BaseRepository::newQuery()`:
-
-```php
-protected function newQuery(): Builder
+```16:25:apps/api/app/Repositories/Contracts/UserRepositoryInterface.php
+interface UserRepositoryInterface extends RepositoryInterface
 {
-    return parent::newQuery()
-        ->where('organization_id', auth()->user()->current_organization_id);
+    public function findByEmail(string $email): ?User;
 }
 ```
 
-This guarantees tenant isolation at the data-access layer — services and controllers cannot accidentally leak data across tenants.
+**2. Eloquent implementation** — the only place that touches the model:
+
+```20:32:apps/api/app/Repositories/Eloquent/EloquentUserRepository.php
+class EloquentUserRepository extends BaseRepository implements UserRepositoryInterface
+{
+    protected function model(): string
+    {
+        return User::class;
+    }
+
+    public function findByEmail(string $email): ?User
+    {
+        /** @var User|null $user */
+        $user = $this->newQuery()->where('email', $email)->first();
+
+        return $user;
+    }
+}
+```
+
+**3. Service** — business logic, transactions, future event dispatch:
+
+```17:24:apps/api/app/Services/UserService.php
+class UserService extends BaseService
+{
+    public function __construct(
+        private readonly UserRepositoryInterface $users,
+    ) {
+    }
+```
+
+**4. Controller** — strictly HTTP transport, no logic:
+
+```22:39:apps/api/app/Http/Controllers/Api/UserController.php
+class UserController extends Controller
+{
+    public function __construct(
+        private readonly UserService $users,
+    ) {
+    }
+
+    public function show(int $user): UserResource
+    {
+        return new UserResource($this->users->getById($user));
+    }
+
+    public function update(UpdateUserRequest $request, int $user): UserResource
+    {
+        return new UserResource(
+            $this->users->updateProfile($user, $request->validated()),
+        );
+    }
+}
+```
+
+**5. Binding** — interface → concrete in `RepositoryServiceProvider::$bindings`:
+
+```28:31:apps/api/app/Providers/RepositoryServiceProvider.php
+    public array $bindings = [
+        \App\Repositories\Contracts\UserRepositoryInterface::class
+            => \App\Repositories\Eloquent\EloquentUserRepository::class,
+    ];
+```
+
+**6. Routes** — namespaced under `/api/v1`:
+
+```22:30:apps/api/routes/api.php
+Route::prefix('v1')->group(function (): void {
+    Route::get('users/{user}', [UserController::class, 'show'])
+        ->whereNumber('user')
+        ->name('users.show');
+
+    Route::patch('users/{user}', [UserController::class, 'update'])
+        ->whereNumber('user')
+        ->name('users.update');
+});
+```
+
+### Adding a new feature (recipe)
+
+For **Pets**:
+
+1. Migration + model: `app/Models/Pet.php`.
+2. Contract: `app/Repositories/Contracts/PetRepositoryInterface.php` (extends `RepositoryInterface`).
+3. Implementation: `app/Repositories/Eloquent/EloquentPetRepository.php`. Override `newQuery()` to enforce `organization_id` scoping (see Multi-tenancy below).
+4. Bind in `RepositoryServiceProvider::$bindings`.
+5. Service: `app/Services/PetService.php`.
+6. FormRequest(s) for validation, Resource for response shape.
+7. Thin controller in `app/Http/Controllers/Api/`.
+8. Routes in `routes/api.php`.
+
+### Multi-tenancy
+
+CLAUDE.md mandates that **every business record carries `organization_id`**. Tenant isolation is enforced at three layers:
+
+1. **Schema** — every business table has an `organization_id` FK with `cascadeOnDelete`.
+2. **Resolution** — the `tenant` middleware figures out which org this request acts on, validates membership against the pivot table, and publishes the result via the request-scoped `TenantManager`.
+3. **Scoping** — tenant-aware models use the `BelongsToTenant` trait, which adds a global query scope and auto-fills `organization_id` on insert.
+
+#### Resolution: the `tenant` middleware
+
+```php
+// app/Http/Middleware/ResolveTenant.php
+```
+
+Resolution order on every request:
+
+1. `X-Organization-ID: 42` request header (lets a single Sanctum token act on different orgs per request).
+2. The authenticated user's `current_organization_id` column (the user's "active" org).
+
+Membership is verified against the `organization_users` pivot — never trusted from the client. Failures:
+
+| Condition | Status | Why |
+|---|---|---|
+| No header **and** no `current_organization_id` | `403 Forbidden` | "No organization context" — client should call switch-org first |
+| Header set, user not a member | `403 Forbidden` | Indistinguishable from "org doesn't exist" — prevents tenant enumeration |
+| Header set to non-numeric value | `400 Bad Request` | Malformed input |
+| No `auth:sanctum` token | `401 Unauthorized` | Always pair `tenant` after `auth:sanctum` |
+
+Apply via the `tenant` middleware alias (registered in `bootstrap/app.php`):
+
+```php
+Route::middleware(['auth:sanctum', 'tenant'])->group(function (): void {
+    // every controller in here can rely on `app(TenantManager::class)->require()`
+});
+```
+
+#### Scoping: the `BelongsToTenant` trait
+
+For any aggregate that's owned by a tenant (Pet, Post, Conversation, Message, …):
+
+```php
+use App\Tenancy\BelongsToTenant;
+
+class Pet extends Model
+{
+    use BelongsToTenant;
+    // ... fillable, casts ...
+}
+```
+
+The trait does two things automatically:
+
+- **Filters reads.** Adds a global scope named `tenant` that appends `WHERE pets.organization_id = <current>` to every query. Out-of-tenant rows are simply invisible — `Pet::find(otherOrgPetId)` returns `null`, which `findOrFail` turns into a `404`. Bypass with `Pet::withoutGlobalScope('tenant')` for legitimate cross-tenant code (admin, background jobs).
+- **Auto-fills `organization_id` on insert.** Calling `Pet::create(['name' => 'Rex'])` populates `organization_id` from the current tenant. If no tenant is resolved on the request and no `organization_id` is supplied, creation throws — fail loud, not silent leak.
+
+If no tenant is resolved on the current request (artisan jobs, system code), the scope is a **no-op**. This makes the trait safe to use everywhere without breaking non-HTTP code paths.
+
+#### Container bindings
+
+```php
+// app/Providers/RepositoryServiceProvider.php
+public array $singletons = [
+    \App\Tenancy\TenantManager::class => \App\Tenancy\TenantManager::class,
+];
+```
+
+The TenantManager is bound as a singleton, but since Laravel's container is rebuilt per HTTP request, "singleton" here means "one per request" — there's no cross-request leakage.
+
+#### Demo endpoint
+
+```http
+GET /api/v1/auth/me/organization
+Authorization: Bearer <token>
+X-Organization-ID: 42         # optional — overrides user.current_organization_id
+```
+
+Returns the resolved organization (with the user's `role` from the pivot). Useful for clients to confirm "which tenant am I currently acting on?" — and is exercised by the test suite to validate every middleware code path.
 
 ---
 
@@ -121,12 +318,103 @@ In Kubernetes, these are overridden via `ConfigMap` (non-secret) and `Secret` (s
 
 ---
 
+## Authentication
+
+Token-based authentication via [Laravel Sanctum](https://laravel.com/docs/sanctum). Mobile / SPA clients authenticate with a `Bearer` token returned at register/login time.
+
+### Endpoints
+
+| Method | Path                  | Auth          | Throttle  | Purpose                       |
+|--------|-----------------------|---------------|-----------|-------------------------------|
+| POST   | `/api/v1/auth/register` | public        | `auth` (6/min) | Create user + issue token     |
+| POST   | `/api/v1/auth/login`    | public        | `auth` (6/min) | Verify creds + issue token    |
+| POST   | `/api/v1/auth/logout`   | `auth:sanctum` | —         | Revoke the current token      |
+| GET    | `/api/v1/auth/me`       | `auth:sanctum` | —         | Return the authenticated user |
+
+### Register
+
+```http
+POST /api/v1/auth/register
+Content-Type: application/json
+Accept: application/json
+
+{
+  "name": "Joseph Doe",
+  "email": "joseph@example.com",
+  "password": "super-secret-pw",
+  "password_confirmation": "super-secret-pw",
+  "device_name": "flutter-app"
+}
+```
+
+→ `201 Created`
+
+```json
+{
+  "data": {
+    "user": { "id": 1, "name": "Joseph Doe", "email": "joseph@example.com", ... },
+    "token": "1|XXXXXXXXXXXXXXXXXX",
+    "token_type": "Bearer"
+  }
+}
+```
+
+### Login
+
+Same shape as register minus `name` and `password_confirmation`. Returns the same envelope.
+
+### Authenticated requests
+
+```http
+GET /api/v1/auth/me
+Authorization: Bearer 1|XXXXXXXXXXXXXXXXXX
+Accept: application/json
+```
+
+### Security properties (per CLAUDE.md)
+
+- **Validation** lives in `FormRequest`s, not controllers (`RegisterRequest`, `LoginRequest`).
+- **Passwords** are hashed via the User model's `password => 'hashed'` cast — never stored plain.
+- **Tokens** are stored hashed (Sanctum default) so a DB compromise doesn't yield usable tokens.
+- **Account enumeration** is prevented: login failures return the same generic `email` validation error whether the address exists or not.
+- **Rate limiting** on `/auth/register` and `/auth/login`: 6/min keyed by email + IP, defined in `AppServiceProvider::configureRateLimiters()`.
+- **Logout revokes only the current token** (other devices stay logged in); `AuthService::logoutAllDevices()` is available for forced re-auth (e.g. after a password change).
+- **No business logic in controllers**: the controller only translates HTTP ⇄ `AuthService` calls.
+
+### Layered structure
+
+```
+HTTP request
+   │
+   ▼
+AuthController            (HTTP transport only)
+   │   ├── RegisterRequest / LoginRequest    (validation)
+   │   └── AuthResource                      (response shape)
+   │
+   ▼
+AuthService               (token issuance, brute-force-safe login,
+   │                       transaction wrapping, future events)
+   │
+   ▼
+UserService               (registration: transaction + future events)
+   │
+   ▼
+UserRepositoryInterface   (Eloquent implementation behind the contract)
+   │
+   ▼
+User (Eloquent)           (HasApiTokens, password cast)
+```
+
+---
+
 ## What's intentionally **not** here yet
 
-Per the current ticket scope, this scaffold contains only the foundation. The following are deferred to dedicated tickets:
+The following are deferred to dedicated tickets:
 
-- Auth / users / organizations migrations and models
-- RBAC permissions and policies
+- Email verification (`MustVerifyEmail`)
+- Password reset flow
+- RBAC permissions and policies (the auth layer is in place; the *authorisation* layer is not)
+- Organisations + multi-tenancy migrations
 - Stripe billing integration
 - WebSocket / chat plumbing
 - AI service client
