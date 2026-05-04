@@ -1,0 +1,35 @@
+# Normalise line endings repo-wide. Without this, files authored on
+# Windows (or via tools that default to CRLF, e.g. some IDEs / web
+# editors) commit with CRLF and trigger phantom "every line changed"
+# merge conflicts against LF working copies on macOS / Linux / CI.
+#
+# `text=auto`  → Git decides which files are text and normalises them.
+# `eol=lf`     → on checkout, write LF regardless of the OS.
+#
+# Per-app overrides (e.g. `apps/api/.gitattributes`) still apply.
+* text=auto eol=lf
+
+# Binary types — never normalise these.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.webp binary
+*.pdf binary
+*.zip binary
+*.gz binary
+*.tar binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.eot binary
+*.otf binary
+*.mp3 binary
+*.mp4 binary
+*.mov binary
+
+# Helpful diff hints for common text formats.
+*.md  diff=markdown
+*.php diff=php
+*.dart diff=dart
