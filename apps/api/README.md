@@ -616,18 +616,113 @@ Pet (Eloquent)               (BelongsToTenant, SoftDeletes, enum casts)
 
 ---
 
+## Posts + Comments (community feed)
+
+Posts are tenant-scoped community-feed entries; comments live nested under them. Both reuse the same `BelongsToTenant` trait, the same auth/tenant middleware stack, and the same Controller → Service → Repository layering as Pets.
+
+### Schema
+
+`posts`:
+| Column            | Type        | Notes                                    |
+|-------------------|-------------|------------------------------------------|
+| `id`              | bigint      | PK                                       |
+| `organization_id` | FK → orgs   | `cascadeOnDelete`, auto-filled by trait  |
+| `author_user_id`  | FK → users  | `cascadeOnDelete`, set server-side       |
+| `title`           | string(200) | nullable                                 |
+| `body`            | text        | required, max 10 000 chars               |
+| `deleted_at`      | timestamp   | soft deletes                             |
+
+`comments`:
+| Column            | Type        | Notes                                    |
+|-------------------|-------------|------------------------------------------|
+| `id`              | bigint      | PK                                       |
+| `organization_id` | FK → orgs   | `cascadeOnDelete`, auto-filled by trait  |
+| `post_id`         | FK → posts  | `cascadeOnDelete`                        |
+| `author_user_id`  | FK → users  | `cascadeOnDelete`, set server-side       |
+| `body`            | text        | required, max 5 000 chars                |
+| `deleted_at`      | timestamp   | soft deletes                             |
+
+`organization_id` on `comments` is denormalized — it could be derived from `posts.organization_id` — so the `BelongsToTenant` trait can scope every comment query without joining `posts`. CLAUDE.md is explicit: **"ALL business data must include `organization_id`."**
+
+### Endpoints
+
+All routes require `auth:sanctum` + `tenant`. Writes are gated by CLAUDE.md > RBAC permissions.
+
+| Method | Path                                         | Permission     | Notes                                          |
+|--------|----------------------------------------------|----------------|------------------------------------------------|
+| GET    | `/api/v1/posts`                              | —              | Paginated, tenant-scoped                       |
+| GET    | `/api/v1/posts/{post}`                       | —              | 404 across tenants                             |
+| POST   | `/api/v1/posts`                              | `create_post`  | `author_user_id` set server-side               |
+| DELETE | `/api/v1/posts/{post}`                       | `delete_post`  | Soft delete, returns 204                       |
+| GET    | `/api/v1/posts/{post}/comments`              | —              | Paginated, scoped to URL post                  |
+| POST   | `/api/v1/posts/{post}/comments`              | `create_post`  | Symmetric with creating posts                  |
+| DELETE | `/api/v1/posts/{post}/comments/{comment}`    | `delete_post`  | Verifies comment belongs to URL post           |
+
+### Deliberate omissions
+
+- **No `PATCH /posts/{post}` or `PATCH /comments/{c}` endpoint.** CLAUDE.md > RBAC defines `create_post` and `delete_post` only — no `update_post`. Posts and comments are write-once + delete (Twitter-style). Edit history is a future ticket and will need its own permission slug + migration for audit trail.
+- **Comments share `create_post` / `delete_post` permissions with posts.** CLAUDE.md does not define separate `create_comment` / `delete_comment` permissions. If finer granularity is needed later, splitting these is a permission-seeder change plus a one-line route middleware swap.
+- **Author self-delete is not yet wired.** Right now `delete_post` is the only path to remove a post or comment, regardless of authorship. With only the four seeded roles, this means vets and breeders cannot delete even their own posts. The fix is a Laravel Policy combining `User::hasPermission('delete_post')` ∨ `$post->author_user_id === $user->id` — deferred to the Policies ticket.
+
+### Cross-resource integrity (URL tampering)
+
+Comments are nested under posts in both URL and data model. The service verifies the relationship explicitly:
+
+```php
+public function deleteForPost(int $postId, int $commentId): bool
+{
+    $this->posts->findOrFail($postId);          // 404 if post not in tenant
+    $comment = $this->comments->findOrFail($commentId);
+
+    if ($comment->post_id !== $postId) {
+        throw (new ModelNotFoundException())->setModel(Comment::class, [$commentId]);
+    }
+
+    return $this->comments->delete($commentId);
+}
+```
+
+So `DELETE /posts/1/comments/{c}` where comment `c` belongs to post `2` returns `404 Not Found`, not `204`. Verified by `tests/Feature/Comment/CommentCrudTest::test_destroy_returns_404_when_comment_belongs_to_a_different_post`.
+
+### Layered structure
+
+```
+HTTP request
+   │
+   ▼
+PostController / CommentController       (HTTP transport only)
+   │   ├── Store{Post,Comment}Request    (validation; server sets author + tenant)
+   │   └── {Post,Comment}Resource        (response shape)
+   │
+   ▼
+PostService / CommentService             (server-set authorship, transactional
+   │                                      writes, parent-post existence checks,
+   │                                      URL-tampering 404 for nested deletes,
+   │                                      future PostCreated event)
+   │
+   ▼
+PostRepositoryInterface                  (Eloquent impl, tenant-scoped)
+CommentRepositoryInterface               (Eloquent impl + paginateForPost)
+   │
+   ▼
+Post / Comment (Eloquent)                (BelongsToTenant, SoftDeletes,
+                                          relations: author, post, comments)
+```
+
+---
+
 ## What's intentionally **not** here yet
 
 The following are deferred to dedicated tickets:
 
 - Email verification (`MustVerifyEmail`)
 - Password reset flow
-- Laravel Policies (the permission middleware is in place; row-level policies — e.g. "vet can update any pet, but only owners can transfer it" — are not yet wired up)
+- Laravel Policies (the permission middleware is in place; row-level rules — author self-delete on posts/comments, "only owners can transfer pet ownership", etc. — are not yet wired up)
+- Edit endpoints for posts and comments (need a new `update_post` permission and migrations for edit history)
 - Stripe billing integration
-- WebSocket / chat plumbing
+- WebSocket / chat plumbing (`conversations`, `messages` tables)
 - AI service client
-- Remaining domain aggregates (Post, Comment, Conversation, PetHealthRecord)
-- `pet_health_records` and the rest of the medical history schema
+- Remaining domain aggregates (`pet_health_records`, `subscriptions`, `plans`)
 - Docker / Kubernetes manifests (live in `infrastructure/`)
 
 ---

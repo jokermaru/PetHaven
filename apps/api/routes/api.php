@@ -3,8 +3,10 @@
 declare(strict_types=1);
 
 use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\CommentController;
 use App\Http\Controllers\Api\MembershipController;
 use App\Http\Controllers\Api\PetController;
+use App\Http\Controllers\Api\PostController;
 use App\Http\Controllers\Api\UserController;
 use Illuminate\Support\Facades\Route;
 
@@ -107,6 +109,54 @@ Route::prefix('v1')->group(function (): void {
                 ->whereNumber('pet')
                 ->middleware('permission:delete_pet')
                 ->name('destroy');
+        });
+
+        /*
+        |------------------------------------------------------------------
+        | Posts + Comments — community feed
+        |
+        | Reads (index/show) are open to any tenant member. Writes are
+        | gated by the CLAUDE.md > RBAC permissions. CLAUDE.md does not
+        | define `update_post`, so posts and comments are intentionally
+        | write-once + delete (edits are a future ticket).
+        |
+        | Comments are nested under their post; the controller/service
+        | layer enforces "comment.post_id == :post" so URL tampering on
+        | `/posts/{post}/comments/{comment}` returns 404.
+        |------------------------------------------------------------------
+        */
+        Route::prefix('posts')->name('posts.')->group(function (): void {
+            Route::get('/', [PostController::class, 'index'])->name('index');
+
+            Route::get('{post}', [PostController::class, 'show'])
+                ->whereNumber('post')
+                ->name('show');
+
+            Route::post('/', [PostController::class, 'store'])
+                ->middleware('permission:create_post')
+                ->name('store');
+
+            Route::delete('{post}', [PostController::class, 'destroy'])
+                ->whereNumber('post')
+                ->middleware('permission:delete_post')
+                ->name('destroy');
+
+            Route::prefix('{post}/comments')
+                ->whereNumber('post')
+                ->name('comments.')
+                ->group(function (): void {
+                    Route::get('/', [CommentController::class, 'index'])
+                        ->name('index');
+
+                    Route::post('/', [CommentController::class, 'store'])
+                        ->middleware('permission:create_post')
+                        ->name('store');
+
+                    Route::delete('{comment}', [CommentController::class, 'destroy'])
+                        ->whereNumber('comment')
+                        ->middleware('permission:delete_post')
+                        ->name('destroy');
+                });
         });
     });
 });
