@@ -1,0 +1,51 @@
+# ---------------------------------------------------------------
+# OS / editor / tooling — global ignores for the PetHaven monorepo
+# Per-app .gitignore files (e.g. apps/api/.gitignore) handle their
+# own framework-specific entries (vendor/, .env, build output, …).
+# ---------------------------------------------------------------
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Linux
+*~
+.fuse_hidden*
+.Trash-*
+
+# Windows
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+
+# Editors / IDEs
+.idea/
+.vscode/
+.fleet/
+.nova/
+.zed/
+*.swp
+*.swo
+*.sublime-workspace
+*.sublime-project
+
+# Logs / temp
+*.log
+*.pid
+*.seed
+.tmp/
+tmp/
+
+# Node (top-level only — apps manage their own)
+/node_modules
+
+# Env files at the monorepo root (apps own theirs)
+/.env
+/.env.local
+/.env.*.local
+
+# Coverage / build artifacts
+/coverage
+/dist
+/build
