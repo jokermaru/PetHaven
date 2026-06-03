@@ -9,18 +9,12 @@ use Illuminate\Validation\Rule;
 
 /**
  * Validation for PATCH /api/users/{user}.
- *
- * Per CLAUDE.md, all input is validated server-side. Authorization is
- * enforced separately via policies (added in a later ticket); for now
- * this just shapes and validates the payload, keeping the controller thin.
  */
 class UpdateUserRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        // Replaced with a policy check (e.g. `$this->user()->can('update', $target)`)
-        // once auth + policies land. Default-deny is set elsewhere; allow until then.
-        return true;
+        return (int) $this->route('user') === $this->user()?->id;
     }
 
     /**

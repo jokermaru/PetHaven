@@ -32,14 +32,16 @@ class CommentService extends BaseService
     public function __construct(
         private readonly CommentRepositoryInterface $comments,
         private readonly PostRepositoryInterface $posts,
-    ) {
-    }
+    ) {}
 
     public function paginateForPost(int $postId, int $perPage = 15): LengthAwarePaginator
     {
         $this->posts->findOrFail($postId);
 
-        return $this->comments->paginateForPost($postId, $perPage);
+        $comments = $this->comments->paginateForPost($postId, $perPage);
+        $comments->getCollection()->load('author');
+
+        return $comments;
     }
 
     /**
@@ -57,7 +59,7 @@ class CommentService extends BaseService
             /** @var Comment $comment */
             $comment = $this->comments->create($attributes);
 
-            return $comment;
+            return $comment->load('author');
         });
     }
 
@@ -69,7 +71,7 @@ class CommentService extends BaseService
         $comment = $this->comments->findOrFail($commentId);
 
         if ($comment->post_id !== $postId) {
-            throw (new ModelNotFoundException())->setModel(Comment::class, [$commentId]);
+            throw (new ModelNotFoundException)->setModel(Comment::class, [$commentId]);
         }
 
         return $this->comments->delete($commentId);

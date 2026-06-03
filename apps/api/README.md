@@ -415,7 +415,7 @@ All environment variables live in `.env` (template: `.env.example`). Notable gro
 | Database     | `DB_CONNECTION=mysql`, `DB_HOST`, `DB_PORT`, `DB_DATABASE`, …    |
 | Redis        | `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD`, `REDIS_DB`         |
 | Stripe       | `STRIPE_KEY`, `STRIPE_SECRET`, `STRIPE_WEBHOOK_SECRET`           |
-| Broadcasting | `PUSHER_APP_*` (real-time chat — Laravel WebSockets / Pusher)    |
+| Broadcasting | `BROADCAST_CONNECTION`, `REVERB_*`, `PUSHER_*` (real-time chat) |
 
 In Kubernetes, these are overridden via `ConfigMap` (non-secret) and `Secret` (secret) — never bake them into images.
 
@@ -711,6 +711,84 @@ Post / Comment (Eloquent)                (BelongsToTenant, SoftDeletes,
 
 ---
 
+## Chat
+
+Tenant-scoped real-time chat is backed by conversations, participants, messages, and a broadcast event.
+
+### Schema
+
+`conversations`:
+
+| Column | Notes |
+|--------|-------|
+| `organization_id` | Tenant root; cascade delete |
+| `created_by_user_id` | Acting user who started the conversation |
+
+`conversation_participants`:
+
+| Column | Notes |
+|--------|-------|
+| `organization_id` | Included per multi-tenancy rule |
+| `conversation_id` | FK to conversation |
+| `user_id` | FK to user |
+| `last_read_at` | Nullable; read receipts are future UI work |
+
+`messages`:
+
+| Column | Notes |
+|--------|-------|
+| `organization_id` | Tenant root; cascade delete |
+| `conversation_id` | FK to conversation |
+| `sender_user_id` | Acting user; never accepted from client |
+| `body` | Required, max 5 000 chars |
+| `sent_at` | Message timestamp |
+
+### Endpoints
+
+All routes require `auth:sanctum` + `tenant`.
+
+| Method | Path | Notes |
+|--------|------|-------|
+| GET | `/api/v1/conversations` | Paginated conversations where the current user is a participant |
+| POST | `/api/v1/conversations` | Creates a conversation; accepts `participant_user_ids` and optional `initial_message` |
+| GET | `/api/v1/conversations/{conversation}/messages` | Paginated messages for participant only |
+| POST | `/api/v1/conversations/{conversation}/messages` | Sends a message and broadcasts `message.sent` |
+
+### Broadcasting
+
+Local real-time chat uses Laravel Reverb (`BROADCAST_CONNECTION=reverb`).
+
+Start the WebSocket server:
+
+```bash
+php artisan reverb:start --host=0.0.0.0 --port=8080
+```
+
+`App\Events\MessageSent` broadcasts immediately on:
+
+```text
+private-conversation.{conversation_id}
+```
+
+Payload:
+
+```json
+{
+  "message": {
+    "id": 1,
+    "conversation_id": 1,
+    "sender_user_id": 1,
+    "body": "Hello",
+    "sent_at": "2026-06-04T00:00:00+00:00"
+  }
+}
+```
+
+Channel auth is defined in `routes/channels.php` and allows only conversation participants.
+`/broadcasting/auth` is registered with `api` + `auth:sanctum`, so mobile/web clients authenticate private channels with the same Bearer token used by the REST API.
+
+---
+
 ## What's intentionally **not** here yet
 
 The following are deferred to dedicated tickets:
@@ -720,7 +798,6 @@ The following are deferred to dedicated tickets:
 - Laravel Policies (the permission middleware is in place; row-level rules — author self-delete on posts/comments, "only owners can transfer pet ownership", etc. — are not yet wired up)
 - Edit endpoints for posts and comments (need a new `update_post` permission and migrations for edit history)
 - Stripe billing integration
-- WebSocket / chat plumbing (`conversations`, `messages` tables)
 - AI service client
 - Remaining domain aggregates (`pet_health_records`, `subscriptions`, `plans`)
 - Docker / Kubernetes manifests (live in `infrastructure/`)

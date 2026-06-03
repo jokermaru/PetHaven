@@ -7,13 +7,14 @@ namespace App\Services;
 use App\Models\Post;
 use App\Models\User;
 use App\Repositories\Contracts\PostRepositoryInterface;
+use App\Tenancy\BelongsToTenant;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 
 /**
  * Business logic for community posts.
  *
- * Tenant scoping is automatic via {@see \App\Tenancy\BelongsToTenant}.
+ * Tenant scoping is automatic via {@see BelongsToTenant}.
  * The service:
  *  - sets `author_user_id` from the acting user — clients can never
  *    spoof authorship,
@@ -24,12 +25,14 @@ class PostService extends BaseService
 {
     public function __construct(
         private readonly PostRepositoryInterface $posts,
-    ) {
-    }
+    ) {}
 
     public function paginate(int $perPage = 15): LengthAwarePaginator
     {
-        return $this->posts->paginate($perPage);
+        $posts = $this->posts->paginate($perPage);
+        $posts->getCollection()->load('author');
+
+        return $posts;
     }
 
     public function getById(int $id): Post
@@ -37,7 +40,7 @@ class PostService extends BaseService
         /** @var Post $post */
         $post = $this->posts->findOrFail($id);
 
-        return $post;
+        return $post->load('author');
     }
 
     /**
@@ -55,7 +58,7 @@ class PostService extends BaseService
 
             // Future: event(new PostCreated($post)) per CLAUDE.md > EVENTS.
 
-            return $post;
+            return $post->load('author');
         });
     }
 

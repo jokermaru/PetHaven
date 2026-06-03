@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\ChatController;
 use App\Http\Controllers\Api\CommentController;
 use App\Http\Controllers\Api\MembershipController;
 use App\Http\Controllers\Api\PetController;
@@ -157,6 +158,31 @@ Route::prefix('v1')->group(function (): void {
                         ->middleware('permission:delete_post')
                         ->name('destroy');
                 });
+        });
+
+        /*
+        |------------------------------------------------------------------
+        | Chat — tenant-scoped conversations and real-time messages
+        |
+        | Any tenant member can create/list their own conversations and send
+        | messages to conversations they participate in. Message delivery is
+        | broadcast via the MessageSent event.
+        |------------------------------------------------------------------
+        */
+        Route::prefix('conversations')->name('conversations.')->group(function (): void {
+            Route::get('/', [ChatController::class, 'conversations'])
+                ->name('index');
+
+            Route::post('/', [ChatController::class, 'storeConversation'])
+                ->name('store');
+
+            Route::get('{conversation}/messages', [ChatController::class, 'messages'])
+                ->whereNumber('conversation')
+                ->name('messages.index');
+
+            Route::post('{conversation}/messages', [ChatController::class, 'storeMessage'])
+                ->whereNumber('conversation')
+                ->name('messages.store');
         });
     });
 });

@@ -38,6 +38,10 @@ class RepositoryServiceProvider extends ServiceProvider
             => \App\Repositories\Eloquent\EloquentPostRepository::class,
         \App\Repositories\Contracts\CommentRepositoryInterface::class
             => \App\Repositories\Eloquent\EloquentCommentRepository::class,
+        \App\Repositories\Contracts\ConversationRepositoryInterface::class
+            => \App\Repositories\Eloquent\EloquentConversationRepository::class,
+        \App\Repositories\Contracts\MessageRepositoryInterface::class
+            => \App\Repositories\Eloquent\EloquentMessageRepository::class,
     ];
 
     /**

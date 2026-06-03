@@ -34,11 +34,17 @@ class MultiTenancySchemaTest extends TestCase
     {
         [$orgId, $userId] = $this->createOrgAndMembership();
 
-        $this->assertDatabaseCount('organization_users', 1);
+        $this->assertDatabaseHas('organization_users', [
+            'organization_id' => $orgId,
+            'user_id' => $userId,
+        ]);
 
         DB::table('organizations')->where('id', $orgId)->delete();
 
-        $this->assertDatabaseCount('organization_users', 0);
+        $this->assertDatabaseMissing('organization_users', [
+            'organization_id' => $orgId,
+            'user_id' => $userId,
+        ]);
         // The user themselves must NOT be deleted — they may belong to other orgs.
         $this->assertDatabaseHas('users', ['id' => $userId]);
     }
@@ -49,7 +55,10 @@ class MultiTenancySchemaTest extends TestCase
 
         DB::table('users')->where('id', $userId)->delete();
 
-        $this->assertDatabaseCount('organization_users', 0);
+        $this->assertDatabaseMissing('organization_users', [
+            'organization_id' => $orgId,
+            'user_id' => $userId,
+        ]);
         // The organization itself survives — other members may still belong.
         $this->assertDatabaseHas('organizations', ['id' => $orgId]);
     }

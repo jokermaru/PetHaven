@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Auth;
 
+use App\Models\Role;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
@@ -41,7 +42,30 @@ class AuthTest extends TestCase
             );
 
         $this->assertDatabaseHas('users', ['email' => 'joseph@example.com']);
-        $this->assertSame(1, User::firstWhere('email', 'joseph@example.com')->tokens()->count());
+        $user = User::firstWhere('email', 'joseph@example.com');
+        $this->assertSame(1, $user->tokens()->count());
+        $this->assertNotNull($user->current_organization_id);
+        $this->assertDatabaseHas('organization_users', [
+            'organization_id' => $user->current_organization_id,
+            'user_id' => $user->id,
+            'role_id' => Role::query()->where('slug', 'owner')->firstOrFail()->id,
+        ]);
+    }
+
+    public function test_registered_user_can_use_current_organization_for_tenant_routes(): void
+    {
+        $token = $this->postJson('/api/v1/auth/register', [
+            'name' => 'Tenant Ready',
+            'email' => 'tenant-ready@example.com',
+            'password' => 'super-secret-pw',
+            'password_confirmation' => 'super-secret-pw',
+            'device_name' => 'flutter-app',
+        ])->json('data.token');
+
+        $this->withHeader('Authorization', "Bearer {$token}")
+            ->getJson('/api/v1/auth/me/organization')
+            ->assertOk()
+            ->assertJsonPath('data.slug', 'tenant-ready');
     }
 
     public function test_register_validates_email_uniqueness_and_password_strength(): void
@@ -166,5 +190,27 @@ class AuthTest extends TestCase
         $user = User::firstWhere('email', 'hash@example.com');
         $this->assertNotSame('super-secret-pw', $user->password);
         $this->assertTrue(Hash::check('super-secret-pw', $user->password));
+    }
+
+    public function test_user_can_update_own_profile(): void
+    {
+        $user = User::factory()->create();
+        $token = $user->createToken('profile')->plainTextToken;
+
+        $this->withHeader('Authorization', "Bearer {$token}")
+            ->patchJson("/api/v1/users/{$user->id}", ['name' => 'Updated Name'])
+            ->assertOk()
+            ->assertJsonPath('data.name', 'Updated Name');
+    }
+
+    public function test_user_cannot_update_another_profile(): void
+    {
+        $user = User::factory()->create();
+        $other = User::factory()->create();
+        $token = $user->createToken('profile')->plainTextToken;
+
+        $this->withHeader('Authorization', "Bearer {$token}")
+            ->patchJson("/api/v1/users/{$other->id}", ['name' => 'Blocked'])
+            ->assertStatus(Response::HTTP_FORBIDDEN);
     }
 }

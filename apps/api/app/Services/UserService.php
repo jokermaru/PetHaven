@@ -4,9 +4,12 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Models\Organization;
+use App\Models\Role;
 use App\Models\User;
 use App\Repositories\Contracts\UserRepositoryInterface;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 /**
  * Business logic for the User aggregate.
@@ -20,8 +23,7 @@ class UserService extends BaseService
 {
     public function __construct(
         private readonly UserRepositoryInterface $users,
-    ) {
-    }
+    ) {}
 
     public function getById(int $id): User
     {
@@ -45,6 +47,16 @@ class UserService extends BaseService
             /** @var User $user */
             $user = $this->users->create($attributes);
 
+            $organization = Organization::query()->create([
+                'name' => "{$user->name}'s Organization",
+                'slug' => $this->uniqueOrganizationSlug($user->name),
+            ]);
+
+            $ownerRole = Role::query()->where('slug', 'owner')->firstOrFail();
+            $user->organizations()->attach($organization->id, ['role_id' => $ownerRole->id]);
+            $user->current_organization_id = $organization->id;
+            $user->save();
+
             // Future: dispatch UserRegistered event so downstream
             // services (billing, community, …) can react asynchronously.
 
@@ -61,5 +73,19 @@ class UserService extends BaseService
         $user = $this->users->update($id, $attributes);
 
         return $user;
+    }
+
+    private function uniqueOrganizationSlug(string $name): string
+    {
+        $base = Str::slug($name) ?: 'organization';
+        $slug = $base;
+        $suffix = 2;
+
+        while (Organization::query()->where('slug', $slug)->exists()) {
+            $slug = "{$base}-{$suffix}";
+            $suffix++;
+        }
+
+        return $slug;
     }
 }
