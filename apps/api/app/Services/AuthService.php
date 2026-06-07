@@ -43,7 +43,7 @@ class AuthService extends BaseService
     /**
      * Register a new user and issue an initial API token.
      *
-     * @param  array{name: string, email: string, password: string}  $attributes
+     * @param  array{name: string, username: string, email: string, password: string}  $attributes
      * @param  string  $deviceName  Human-readable label for the issued token.
      * @return array{user: User, token: string}
      */
@@ -103,6 +103,12 @@ class AuthService extends BaseService
     public function logoutAllDevices(User $user): void
     {
         $user->tokens()->delete();
+    }
+
+    public function changePassword(User $user, string $currentPassword, string $newPassword): void
+    {
+        $this->users->changePassword($user, $currentPassword, $newPassword);
+        $this->logoutAllDevices($user);
     }
 
     private function issueToken(User $user, string $deviceName): string

@@ -20,6 +20,8 @@ class ApiConstants {
 
   static String get reverbScheme => _env['REVERB_SCHEME'] ?? 'http';
 
+  static String get googleMapsApiKey => _env['GOOGLE_MAPS_API_KEY'] ?? '';
+
   static Uri get reverbWebSocketUri {
     final wsScheme = reverbScheme == 'https' ? 'wss' : 'ws';
 

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../core/utils/result.dart';
 import '../../providers/post_provider.dart';
@@ -48,7 +49,14 @@ class _PostDetailPageState extends ConsumerState<PostDetailPage> {
     final isSaving = ref.watch(postMutationsProvider).isLoading;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Post')),
+      appBar: AppBar(
+        leading: IconButton(
+          onPressed: () => context.goNamed('organization'),
+          icon: const Icon(Icons.arrow_back),
+          tooltip: 'Back to organization',
+        ),
+        title: const Text('Post'),
+      ),
       body: postAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (error, _) => Center(child: Text('Unable to load post: $error')),
@@ -70,7 +78,7 @@ class _PostDetailPageState extends ConsumerState<PostDetailPage> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              post.title ?? 'Community post',
+                              post.title ?? 'Organization post',
                               style: Theme.of(context).textTheme.titleLarge,
                             ),
                             const SizedBox(height: 6),

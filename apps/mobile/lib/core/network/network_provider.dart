@@ -3,6 +3,7 @@ import '../../data/datasources/local/token_storage_service.dart';
 import '../../data/datasources/remote/auth_api_service.dart';
 import '../../data/datasources/remote/chat_api_service.dart';
 import '../../data/datasources/remote/chat_realtime_service.dart';
+import '../../data/datasources/remote/organization_api_service.dart';
 import '../../data/datasources/remote/pet_api_service.dart';
 import '../../data/datasources/remote/post_api_service.dart';
 import 'api_client.dart';
@@ -19,6 +20,10 @@ ApiClient apiClient(Ref ref) =>
 @Riverpod(keepAlive: true)
 AuthApiService authApiService(Ref ref) =>
     AuthApiService(ref.watch(apiClientProvider));
+
+@Riverpod(keepAlive: true)
+OrganizationApiService organizationApiService(Ref ref) =>
+    OrganizationApiService(ref.watch(apiClientProvider));
 
 @Riverpod(keepAlive: true)
 PetApiService petApiService(Ref ref) =>

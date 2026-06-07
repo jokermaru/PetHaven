@@ -14,8 +14,22 @@ Failure mapDioException(DioException error) {
     );
   }
 
+  final data = error.response?.data;
+  if (data is Map) {
+    final errors = data['errors'];
+    if (errors is Map && errors.isNotEmpty) {
+      final firstField = errors.values.first;
+      if (firstField is List && firstField.isNotEmpty) {
+        final fieldMessage = firstField.first;
+        if (fieldMessage is String && fieldMessage.isNotEmpty) {
+          return ServerFailure(fieldMessage, statusCode: statusCode);
+        }
+      }
+    }
+  }
+
   final message =
-      (error.response?.data as Map?)?['message'] as String? ??
+      (data as Map?)?['message'] as String? ??
       error.message ??
       'Unexpected error';
 

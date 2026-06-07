@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Auth;
 
+use App\Models\Organization;
 use App\Models\Role;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -21,9 +22,11 @@ class AuthTest extends TestCase
     {
         $response = $this->postJson('/api/v1/auth/register', [
             'name' => 'Joseph Doe',
+            'username' => 'joseph_doe',
             'email' => 'joseph@example.com',
             'password' => 'super-secret-pw',
             'password_confirmation' => 'super-secret-pw',
+            'personas' => ['owner', 'vet'],
             'device_name' => 'flutter-app',
         ]);
 
@@ -36,15 +39,24 @@ class AuthTest extends TestCase
                     ->has('user', fn (AssertableJson $user) => $user
                         ->where('email', 'joseph@example.com')
                         ->where('name', 'Joseph Doe')
+                        ->where('username', 'joseph_doe')
+                        ->where('personas', ['owner', 'vet'])
                         ->etc()
                     )
                 )
             );
 
-        $this->assertDatabaseHas('users', ['email' => 'joseph@example.com']);
+        $this->assertDatabaseHas('users', [
+            'email' => 'joseph@example.com',
+            'username' => 'joseph_doe',
+        ]);
         $user = User::firstWhere('email', 'joseph@example.com');
         $this->assertSame(1, $user->tokens()->count());
         $this->assertNotNull($user->current_organization_id);
+        $this->assertDatabaseHas('organizations', [
+            'id' => $user->current_organization_id,
+            'name' => "Joseph Doe's Organization",
+        ]);
         $this->assertDatabaseHas('organization_users', [
             'organization_id' => $user->current_organization_id,
             'user_id' => $user->id,
@@ -52,20 +64,26 @@ class AuthTest extends TestCase
         ]);
     }
 
-    public function test_registered_user_can_use_current_organization_for_tenant_routes(): void
+    public function test_registered_user_can_access_tenant_routes(): void
     {
         $token = $this->postJson('/api/v1/auth/register', [
             'name' => 'Tenant Ready',
+            'username' => 'tenant_ready',
             'email' => 'tenant-ready@example.com',
             'password' => 'super-secret-pw',
             'password_confirmation' => 'super-secret-pw',
+            'personas' => ['owner'],
             'device_name' => 'flutter-app',
         ])->json('data.token');
+
+        $user = User::firstWhere('email', 'tenant-ready@example.com');
+        $organization = Organization::query()->findOrFail($user->current_organization_id);
 
         $this->withHeader('Authorization', "Bearer {$token}")
             ->getJson('/api/v1/auth/me/organization')
             ->assertOk()
-            ->assertJsonPath('data.slug', 'tenant-ready');
+            ->assertJsonPath('data.id', $organization->id)
+            ->assertJsonPath('data.name', "Tenant Ready's Organization");
     }
 
     public function test_register_validates_email_uniqueness_and_password_strength(): void
@@ -74,9 +92,11 @@ class AuthTest extends TestCase
 
         $this->postJson('/api/v1/auth/register', [
             'name' => 'X',
+            'username' => 'taken_user',
             'email' => 'taken@example.com',
             'password' => 'short',
             'password_confirmation' => 'short',
+            'personas' => ['owner'],
         ])
             ->assertStatus(Response::HTTP_UNPROCESSABLE_ENTITY)
             ->assertJsonValidationErrors(['email', 'password']);
@@ -182,9 +202,11 @@ class AuthTest extends TestCase
     {
         $this->postJson('/api/v1/auth/register', [
             'name' => 'Hash Check',
+            'username' => 'hash_check',
             'email' => 'hash@example.com',
             'password' => 'super-secret-pw',
             'password_confirmation' => 'super-secret-pw',
+            'personas' => ['breeder'],
         ])->assertCreated();
 
         $user = User::firstWhere('email', 'hash@example.com');
@@ -198,9 +220,66 @@ class AuthTest extends TestCase
         $token = $user->createToken('profile')->plainTextToken;
 
         $this->withHeader('Authorization', "Bearer {$token}")
-            ->patchJson("/api/v1/users/{$user->id}", ['name' => 'Updated Name'])
+            ->patchJson("/api/v1/users/{$user->id}", [
+                'name' => 'Updated Name',
+                'username' => 'updated_handle',
+                'personas' => ['vet', 'breeder'],
+                'date_of_birth' => '1990-05-15',
+            ])
             ->assertOk()
-            ->assertJsonPath('data.name', 'Updated Name');
+            ->assertJsonPath('data.name', 'Updated Name')
+            ->assertJsonPath('data.username', 'updated_handle')
+            ->assertJsonPath('data.personas', ['breeder', 'vet'])
+            ->assertJsonPath('data.date_of_birth', '1990-05-15');
+    }
+
+    public function test_register_normalizes_username_and_rejects_invalid_handles(): void
+    {
+        User::factory()->create(['username' => 'jokie']);
+
+        $this->postJson('/api/v1/auth/register', [
+            'name' => 'Jokie',
+            'username' => '@Jokie',
+            'email' => 'jokie@example.com',
+            'password' => 'super-secret-pw',
+            'password_confirmation' => 'super-secret-pw',
+            'personas' => ['owner'],
+        ])
+            ->assertStatus(Response::HTTP_UNPROCESSABLE_ENTITY)
+            ->assertJsonValidationErrors(['username']);
+
+        $this->postJson('/api/v1/auth/register', [
+            'name' => 'Jokie Two',
+            'username' => '@Jokie2',
+            'email' => 'jokie2@example.com',
+            'password' => 'super-secret-pw',
+            'password_confirmation' => 'super-secret-pw',
+            'personas' => ['owner'],
+        ])
+            ->assertCreated()
+            ->assertJsonPath('data.user.username', 'jokie2');
+
+        $this->assertDatabaseHas('users', [
+            'email' => 'jokie2@example.com',
+            'username' => 'jokie2',
+        ]);
+    }
+
+    public function test_user_can_change_password_and_existing_tokens_are_revoked(): void
+    {
+        $user = User::factory()->create(['password' => 'old-password-1']);
+        $token = $user->createToken('device')->plainTextToken;
+
+        $this->withHeader('Authorization', "Bearer {$token}")
+            ->postJson('/api/v1/auth/change-password', [
+                'current_password' => 'old-password-1',
+                'password' => 'new-password-9',
+                'password_confirmation' => 'new-password-9',
+            ])
+            ->assertNoContent();
+
+        $this->assertTrue(Hash::check('new-password-9', $user->fresh()->password));
+        $this->assertSame(0, $user->fresh()->tokens()->count());
     }
 
     public function test_user_cannot_update_another_profile(): void

@@ -66,6 +66,49 @@ Navigation uses `go_router` routes with a shared `IndexedStack` bottom navigatio
 
 ---
 
+## Theme and Color Palette
+
+The app-wide Material 3 theme is defined in:
+
+```text
+lib/core/theme/app_theme.dart
+```
+
+Current palette:
+
+| Token | Hex | Usage |
+|-------|-----|-------|
+| Primary | `#2E8B7D` | Main buttons, focused controls, selected navigation |
+| Secondary | `#6EC6B8` | Supporting highlights and containers |
+| Accent | `#F4A261` | Warm emphasis color |
+| Background | `#FAFAFA` | Default page background |
+| Surface | `#FFFFFF` | Cards, sheets, input surfaces |
+| Text | `#1F2937` | Main light-theme text |
+
+To change the color theme later:
+
+1. Open `lib/core/theme/app_theme.dart`.
+2. Update the color constants at the top of `AppTheme`:
+
+```dart
+static const primary = Color(0xFF2E8B7D);
+static const secondary = Color(0xFF6EC6B8);
+static const accent = Color(0xFFF4A261);
+static const background = Color(0xFFFAFAFA);
+static const surface = Color(0xFFFFFFFF);
+static const text = Color(0xFF1F2937);
+```
+
+3. Run:
+
+```bash
+dart format lib/core/theme/app_theme.dart
+flutter analyze
+flutter test
+```
+
+---
+
 ## Requirements
 
 | Requirement | Minimum version |
@@ -73,7 +116,7 @@ Navigation uses `go_router` routes with a shared `IndexedStack` bottom navigatio
 | Flutter SDK | 3.44.0 |
 | Dart SDK | 3.12.0 |
 | Android | API 21 (Android 5.0) |
-| iOS | 13.0 |
+| iOS | 14.0 |
 | PetHaven API | Running at the URL set in `.env` |
 
 **Install Flutter** (if not already installed):

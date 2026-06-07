@@ -6,6 +6,7 @@ namespace Tests\Feature\Pet;
 
 use App\Models\Organization;
 use App\Models\Pet;
+use App\Models\PetType;
 use App\Models\Role;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -27,8 +28,11 @@ class PetTenantIsolationTest extends TestCase
     use RefreshDatabase;
 
     private Organization $orgA;
+
     private Organization $orgB;
+
     private User $userInBothOrgs;
+
     private string $token;
 
     protected function setUp(): void
@@ -126,7 +130,7 @@ class PetTenantIsolationTest extends TestCase
             '/api/v1/pets',
             [
                 'name' => 'NotInB',
-                'species' => 'dog',
+                'pet_type_id' => $this->petTypeId('Dog'),
                 'organization_id' => $this->orgB->id, // spoof attempt
             ],
             $this->headersFor($this->orgA),
@@ -149,5 +153,10 @@ class PetTenantIsolationTest extends TestCase
             'Authorization' => "Bearer {$this->token}",
             'X-Organization-ID' => (string) $org->id,
         ];
+    }
+
+    private function petTypeId(string $name): int
+    {
+        return PetType::query()->where('name', $name)->firstOrFail()->id;
     }
 }

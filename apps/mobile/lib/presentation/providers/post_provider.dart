@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
+import '../../core/errors/failures.dart';
 import '../../core/network/network_provider.dart';
 import '../../core/utils/result.dart';
 import '../../data/repositories/post_repository_impl.dart';
@@ -20,6 +21,7 @@ Future<List<Post>> posts(Ref ref) async {
   final result = await ref.watch(postRepositoryProvider).getPosts();
   return switch (result) {
     Success(:final data) => data,
+    Err(:final failure) when isMissingTenantFailure(failure) => const [],
     Err(:final failure) => throw failure,
   };
 }

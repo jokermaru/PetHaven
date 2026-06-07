@@ -47,11 +47,34 @@ class ApiClient {
     String path, {
     Object? data,
     bool auth = true,
+    Options? options,
   }) async {
+    final authOptions = auth ? await _authOptions() : Options();
+    final merged = Options(
+      headers: {
+        ...?authOptions.headers,
+        ...?options?.headers,
+      },
+      contentType: options?.contentType ?? authOptions.contentType,
+      responseType: options?.responseType ?? authOptions.responseType,
+    );
+
+    return _dio.post<T>(path, data: data, options: merged);
+  }
+
+  Future<Response<T>> postMultipart<T>(
+    String path, {
+    required FormData data,
+    bool auth = true,
+    void Function(int sent, int total)? onSendProgress,
+  }) async {
+    final authOptions = auth ? await _authOptions() : Options();
+
     return _dio.post<T>(
       path,
       data: data,
-      options: auth ? await _authOptions() : null,
+      options: Options(headers: authOptions.headers),
+      onSendProgress: onSendProgress,
     );
   }
 

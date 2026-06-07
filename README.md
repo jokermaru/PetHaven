@@ -91,7 +91,10 @@ Run migrations and seed required data:
 
 ```bash
 php artisan migrate --seed
+php artisan storage:link
 ```
+
+`storage:link` exposes uploaded avatars and pet photos at `/storage/...`.
 
 For a fully clean local database:
 

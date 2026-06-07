@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Http\Requests\Pet;
 
 use App\Enums\PetSex;
-use App\Enums\PetSpecies;
 use App\Tenancy\TenantManager;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -29,12 +28,18 @@ class UpdatePetRequest extends FormRequest
      */
     public function rules(): array
     {
-        $tenantId = app(TenantManager::class)->id();
+        $organizationId = app(TenantManager::class)->id();
 
         return [
             'name' => ['sometimes', 'string', 'max:120'],
-            'species' => ['sometimes', 'string', Rule::in(PetSpecies::values())],
-            'breed' => ['sometimes', 'nullable', 'string', 'max:120'],
+            'pet_type_id' => ['sometimes', 'integer', Rule::exists('pet_types', 'id')],
+            'pet_breed_id' => [
+                'sometimes',
+                'nullable',
+                'integer',
+                Rule::exists('pet_breeds', 'id')
+                    ->where('pet_type_id', (int) $this->input('pet_type_id')),
+            ],
             'date_of_birth' => ['sometimes', 'nullable', 'date', 'before_or_equal:today'],
             'sex' => ['sometimes', 'nullable', 'string', Rule::in(PetSex::values())],
             'photo_url' => ['sometimes', 'nullable', 'url', 'max:1024'],
@@ -43,7 +48,7 @@ class UpdatePetRequest extends FormRequest
                 'sometimes',
                 'integer',
                 Rule::exists('organization_users', 'user_id')
-                    ->where('organization_id', $tenantId),
+                    ->where('organization_id', $organizationId),
             ],
         ];
     }

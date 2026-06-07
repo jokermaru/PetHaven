@@ -25,6 +25,8 @@ class ConversationResource extends JsonResource
                 $this->resource->relationLoaded('messages') && $this->resource->messages->isNotEmpty(),
                 fn () => MessageResource::make($this->resource->messages->first()),
             ),
+            'has_unread' => (bool) $this->resource->getAttribute('has_unread_for_viewer'),
+            'unread_count' => (int) ($this->resource->getAttribute('unread_count_for_viewer') ?? 0),
             'created_at' => $this->resource->created_at?->toIso8601String(),
             'updated_at' => $this->resource->updated_at?->toIso8601String(),
         ];

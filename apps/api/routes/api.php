@@ -6,7 +6,9 @@ use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\ChatController;
 use App\Http\Controllers\Api\CommentController;
 use App\Http\Controllers\Api\MembershipController;
+use App\Http\Controllers\Api\OrganizationController;
 use App\Http\Controllers\Api\PetController;
+use App\Http\Controllers\Api\PetTypeController;
 use App\Http\Controllers\Api\PostController;
 use App\Http\Controllers\Api\UserController;
 use Illuminate\Support\Facades\Route;
@@ -38,6 +40,10 @@ Route::prefix('v1')->group(function (): void {
             ->name('auth.login');
     });
 
+    Route::get('pet-types', [PetTypeController::class, 'index'])
+        ->middleware('throttle:60,1')
+        ->name('pet-types.index');
+
     /*
     |----------------------------------------------------------------------
     | Protected — require a valid Sanctum token (auth, no tenant context)
@@ -60,6 +66,21 @@ Route::prefix('v1')->group(function (): void {
         Route::patch('users/{user}', [UserController::class, 'update'])
             ->whereNumber('user')
             ->name('users.update');
+
+        Route::post('auth/change-password', [AuthController::class, 'changePassword'])
+            ->name('auth.change-password');
+
+        Route::post('users/avatar', [UserController::class, 'uploadAvatar'])
+            ->name('users.avatar.store');
+
+        Route::delete('users/avatar', [UserController::class, 'deleteAvatar'])
+            ->name('users.avatar.destroy');
+
+        Route::get('organizations/current', [OrganizationController::class, 'current'])
+            ->name('organizations.current');
+
+        Route::post('organizations', [OrganizationController::class, 'store'])
+            ->name('organizations.store');
     });
 
     /*
@@ -110,6 +131,16 @@ Route::prefix('v1')->group(function (): void {
                 ->whereNumber('pet')
                 ->middleware('permission:delete_pet')
                 ->name('destroy');
+
+            Route::post('{pet}/photo', [PetController::class, 'uploadPhoto'])
+                ->whereNumber('pet')
+                ->middleware('permission:update_pet')
+                ->name('photo.store');
+
+            Route::delete('{pet}/photo', [PetController::class, 'deletePhoto'])
+                ->whereNumber('pet')
+                ->middleware('permission:update_pet')
+                ->name('photo.destroy');
         });
 
         /*
@@ -173,8 +204,25 @@ Route::prefix('v1')->group(function (): void {
             Route::get('/', [ChatController::class, 'conversations'])
                 ->name('index');
 
+            Route::get('contacts', [ChatController::class, 'contacts'])
+                ->name('contacts.index');
+
+            Route::get('contacts/suggestions', [ChatController::class, 'contactSuggestions'])
+                ->name('contacts.suggestions');
+
+            Route::post('contacts', [ChatController::class, 'storeContact'])
+                ->name('contacts.store');
+
             Route::post('/', [ChatController::class, 'storeConversation'])
                 ->name('store');
+
+            Route::get('{conversation}', [ChatController::class, 'show'])
+                ->whereNumber('conversation')
+                ->name('show');
+
+            Route::post('{conversation}/read', [ChatController::class, 'markRead'])
+                ->whereNumber('conversation')
+                ->name('read');
 
             Route::get('{conversation}/messages', [ChatController::class, 'messages'])
                 ->whereNumber('conversation')
@@ -183,6 +231,14 @@ Route::prefix('v1')->group(function (): void {
             Route::post('{conversation}/messages', [ChatController::class, 'storeMessage'])
                 ->whereNumber('conversation')
                 ->name('messages.store');
+
+            Route::post('{conversation}/typing', [ChatController::class, 'storeTyping'])
+                ->whereNumber('conversation')
+                ->name('typing.store');
+
+            Route::get('{conversation}/typing', [ChatController::class, 'typing'])
+                ->whereNumber('conversation')
+                ->name('typing.index');
         });
     });
 });

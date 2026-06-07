@@ -7,26 +7,19 @@ namespace Tests\Feature\Rbac;
 use App\Models\Organization;
 use App\Models\Role;
 use App\Models\User;
-use App\Tenancy\TenantManager;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
-/**
- * Unit-ish tests for {@see User::hasPermission()} — the heart of RBAC.
- * Stays at the model layer (no HTTP) so failures pinpoint the
- * permission resolution logic rather than middleware/routing.
- */
 class UserHasPermissionTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_returns_false_when_no_tenant_context_is_resolved(): void
+    public function test_returns_false_when_no_organization_is_provided(): void
     {
         $user = User::factory()->create();
         $org = Organization::factory()->create();
         $this->attachAs($user, $org, 'owner');
 
-        // No TenantManager set, no explicit org argument.
         $this->assertFalse($user->hasPermission('create_pet'));
     }
 
@@ -36,10 +29,7 @@ class UserHasPermissionTest extends TestCase
         $org = Organization::factory()->create();
         $this->attachAs($user, $org, 'vet');
 
-        $this->actAsTenant($org);
-
-        // Vets get create_pet per the seeder mapping.
-        $this->assertTrue($user->hasPermission('create_pet'));
+        $this->assertTrue($user->hasPermission('create_pet', $org));
     }
 
     public function test_returns_false_when_role_does_not_grant_the_permission(): void
@@ -48,26 +38,20 @@ class UserHasPermissionTest extends TestCase
         $org = Organization::factory()->create();
         $this->attachAs($user, $org, 'vet');
 
-        $this->actAsTenant($org);
-
-        // Vets do NOT get delete_post per the matrix.
-        $this->assertFalse($user->hasPermission('delete_post'));
+        $this->assertFalse($user->hasPermission('delete_post', $org));
     }
 
-    public function test_returns_false_when_user_is_not_a_member_of_the_resolved_tenant(): void
+    public function test_returns_false_when_user_is_not_a_member_of_the_organization(): void
     {
         $user = User::factory()->create();
         $userOrg = Organization::factory()->create();
         $otherOrg = Organization::factory()->create();
         $this->attachAs($user, $userOrg, 'owner');
 
-        // Acting as another tenant the user has no membership in.
-        $this->actAsTenant($otherOrg);
-
-        $this->assertFalse($user->hasPermission('manage_users'));
+        $this->assertFalse($user->hasPermission('manage_users', $otherOrg));
     }
 
-    public function test_explicit_organization_argument_overrides_tenant_context(): void
+    public function test_explicit_organization_argument_is_required_per_check(): void
     {
         $user = User::factory()->create();
         $orgWhereOwner = Organization::factory()->create();
@@ -76,13 +60,8 @@ class UserHasPermissionTest extends TestCase
         $this->attachAs($user, $orgWhereOwner, 'owner');
         $this->attachAs($user, $orgWhereVet, 'vet');
 
-        $this->actAsTenant($orgWhereVet);
-
-        // Pass the other org explicitly — the resolver should respect it.
         $this->assertTrue($user->hasPermission('manage_users', $orgWhereOwner));
-
-        // Vets cannot manage_users in the resolved tenant.
-        $this->assertFalse($user->hasPermission('manage_users'));
+        $this->assertFalse($user->hasPermission('manage_users', $orgWhereVet));
     }
 
     public function test_owner_role_grants_every_permission_in_claude_md(): void
@@ -90,10 +69,9 @@ class UserHasPermissionTest extends TestCase
         $user = User::factory()->create();
         $org = Organization::factory()->create();
         $this->attachAs($user, $org, 'owner');
-        $this->actAsTenant($org);
 
         foreach (['create_pet', 'update_pet', 'delete_pet', 'create_post', 'delete_post', 'manage_users'] as $perm) {
-            $this->assertTrue($user->hasPermission($perm), "Owner should have {$perm}.");
+            $this->assertTrue($user->hasPermission($perm, $org), "Owner should have {$perm}.");
         }
     }
 
@@ -101,10 +79,5 @@ class UserHasPermissionTest extends TestCase
     {
         $roleId = Role::query()->where('slug', $roleSlug)->firstOrFail()->id;
         $user->organizations()->attach($org->id, ['role_id' => $roleId]);
-    }
-
-    private function actAsTenant(Organization $org): void
-    {
-        $this->app->make(TenantManager::class)->set($org);
     }
 }

@@ -138,6 +138,54 @@ final class AuthApiServiceProvider
 
 String _$authApiServiceHash() => r'a3f81402a9de033add0786acf50dc6c19a7933a5';
 
+@ProviderFor(organizationApiService)
+final organizationApiServiceProvider = OrganizationApiServiceProvider._();
+
+final class OrganizationApiServiceProvider
+    extends
+        $FunctionalProvider<
+          OrganizationApiService,
+          OrganizationApiService,
+          OrganizationApiService
+        >
+    with $Provider<OrganizationApiService> {
+  OrganizationApiServiceProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'organizationApiServiceProvider',
+        isAutoDispose: false,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$organizationApiServiceHash();
+
+  @$internal
+  @override
+  $ProviderElement<OrganizationApiService> $createElement(
+    $ProviderPointer pointer,
+  ) => $ProviderElement(pointer);
+
+  @override
+  OrganizationApiService create(Ref ref) {
+    return organizationApiService(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(OrganizationApiService value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<OrganizationApiService>(value),
+    );
+  }
+}
+
+String _$organizationApiServiceHash() =>
+    r'3898f1d5267bba11dc10c73a2c9a5393c82c9743';
+
 @ProviderFor(petApiService)
 final petApiServiceProvider = PetApiServiceProvider._();
 

@@ -13,4 +13,6 @@ interface ConversationRepositoryInterface extends RepositoryInterface
     public function paginateForUser(User $user, int $perPage = 15): LengthAwarePaginator;
 
     public function findForParticipant(int $id, User $user): ?Conversation;
+
+    public function findDirectBetweenUsers(User $user, User $contact): ?Conversation;
 }

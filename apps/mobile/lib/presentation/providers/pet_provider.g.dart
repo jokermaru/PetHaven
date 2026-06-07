@@ -86,7 +86,46 @@ final class PetsProvider
   }
 }
 
-String _$petsHash() => r'56c91cf8cefd9582185c627a44667c7ea1e504b1';
+String _$petsHash() => r'd567a8014fae4746a489123445c809446d7966d8';
+
+@ProviderFor(petTypes)
+final petTypesProvider = PetTypesProvider._();
+
+final class PetTypesProvider
+    extends
+        $FunctionalProvider<
+          AsyncValue<List<PetType>>,
+          List<PetType>,
+          FutureOr<List<PetType>>
+        >
+    with $FutureModifier<List<PetType>>, $FutureProvider<List<PetType>> {
+  PetTypesProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'petTypesProvider',
+        isAutoDispose: true,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$petTypesHash();
+
+  @$internal
+  @override
+  $FutureProviderElement<List<PetType>> $createElement(
+    $ProviderPointer pointer,
+  ) => $FutureProviderElement(pointer);
+
+  @override
+  FutureOr<List<PetType>> create(Ref ref) {
+    return petTypes(ref);
+  }
+}
+
+String _$petTypesHash() => r'b5a73fba5d7362b21b336a702aee1816bf64795e';
 
 @ProviderFor(pet)
 final petProvider = PetFamily._();
@@ -178,7 +217,7 @@ final class PetMutationsProvider
   PetMutations create() => PetMutations();
 }
 
-String _$petMutationsHash() => r'0dde99e06948350dffd42c57579b6db5ec5d6697';
+String _$petMutationsHash() => r'c862602e008a44465a76b5441b42a9eb63569cfa';
 
 abstract class _$PetMutations extends $AsyncNotifier<void> {
   FutureOr<void> build();

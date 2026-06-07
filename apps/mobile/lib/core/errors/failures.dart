@@ -19,3 +19,10 @@ final class AuthFailure extends Failure {
 final class CacheFailure extends Failure {
   const CacheFailure([super.message = 'Cache error']);
 }
+
+bool isMissingTenantFailure(Failure failure) {
+  return failure is ServerFailure && failure.statusCode == 403;
+}
+
+const missingTenantUserMessage =
+    'Create an organization from the Organization tab before continuing.';

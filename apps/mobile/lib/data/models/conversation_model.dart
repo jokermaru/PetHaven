@@ -10,6 +10,8 @@ class ConversationModel extends Conversation {
     required super.createdAt,
     super.participants,
     super.latestMessage,
+    super.hasUnread,
+    super.unreadCount,
   });
 
   factory ConversationModel.fromJson(Map<String, dynamic> json) {
@@ -29,6 +31,8 @@ class ConversationModel extends Conversation {
             )
           : null,
       createdAt: DateTime.tryParse(json['created_at'] as String? ?? ''),
+      hasUnread: json['has_unread'] as bool? ?? false,
+      unreadCount: json['unread_count'] as int? ?? 0,
     );
   }
 }

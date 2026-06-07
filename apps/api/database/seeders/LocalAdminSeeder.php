@@ -32,6 +32,7 @@ class LocalAdminSeeder extends Seeder
                 ['email' => self::ADMIN_EMAIL],
                 [
                     'name' => 'PetHaven Admin',
+                    'username' => 'pethaven_admin',
                     'password' => self::ADMIN_PASSWORD,
                     'current_organization_id' => $organization->id,
                 ],

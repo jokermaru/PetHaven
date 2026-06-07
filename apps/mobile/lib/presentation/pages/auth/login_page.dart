@@ -51,7 +51,13 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     final isLoading = ref.watch(authProvider).isLoading;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Sign In')),
+      appBar: AppBar(
+        leading: IconButton(
+          onPressed: () => context.goNamed('landing'),
+          icon: const Icon(Icons.arrow_back),
+          tooltip: 'Back to landing',
+        ),
+      ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
         child: Center(
@@ -62,6 +68,8 @@ class _LoginPageState extends ConsumerState<LoginPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  const _LoginHeader(),
+                  const SizedBox(height: 32),
                   if (_errorMessage != null) ...[
                     Card(
                       color: Theme.of(context).colorScheme.errorContainer,
@@ -112,11 +120,33 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                           )
                         : const Text('Sign In'),
                   ),
+                  const SizedBox(height: 24),
+                  Text(
+                    'OR',
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+                  OutlinedButton.icon(
+                    onPressed: isLoading ? null : () {},
+                    icon: const Icon(Icons.g_mobiledata),
+                    label: const Text('Connect with Google'),
+                  ),
+                  const SizedBox(height: 12),
+                  OutlinedButton.icon(
+                    onPressed: isLoading ? null : () {},
+                    icon: const Icon(Icons.apple),
+                    label: const Text('Connect with Apple'),
+                  ),
+                  const SizedBox(height: 12),
                   TextButton(
                     onPressed: isLoading
                         ? null
-                        : () => context.goNamed('register'),
-                    child: const Text("Don't have an account? Register"),
+                        : () => context.pushNamed('onboarding.role'),
+                    child: const Text("Don't have an account? Get Started"),
                   ),
                 ],
               ),
@@ -124,6 +154,40 @@ class _LoginPageState extends ConsumerState<LoginPage> {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _LoginHeader extends StatelessWidget {
+  const _LoginHeader();
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+
+    return Column(
+      children: [
+        Container(
+          width: 96,
+          height: 96,
+          decoration: BoxDecoration(
+            color: colorScheme.primaryContainer,
+            borderRadius: BorderRadius.circular(32),
+          ),
+          child: Icon(
+            Icons.pets,
+            size: 52,
+            color: colorScheme.onPrimaryContainer,
+          ),
+        ),
+        const SizedBox(height: 20),
+        Text(
+          'Sign In',
+          style: Theme.of(
+            context,
+          ).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w800),
+        ),
+      ],
     );
   }
 }

@@ -6,6 +6,8 @@ namespace Tests\Feature\Pet;
 
 use App\Models\Organization;
 use App\Models\Pet;
+use App\Models\PetBreed;
+use App\Models\PetType;
 use App\Models\Role;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -24,7 +26,9 @@ class PetCrudTest extends TestCase
     use RefreshDatabase;
 
     private Organization $org;
+
     private User $owner;
+
     private string $token;
 
     protected function setUp(): void
@@ -42,8 +46,8 @@ class PetCrudTest extends TestCase
             '/api/v1/pets',
             [
                 'name' => 'Mochi',
-                'species' => 'cat',
-                'breed' => 'Ragdoll',
+                'pet_type_id' => $this->petTypeId('Cat'),
+                'pet_breed_id' => $this->petBreedId('Cat', 'Ragdoll'),
                 'date_of_birth' => '2022-03-15',
                 'sex' => 'female',
             ],
@@ -54,6 +58,7 @@ class PetCrudTest extends TestCase
             ->assertStatus(Response::HTTP_CREATED)
             ->assertJsonPath('data.name', 'Mochi')
             ->assertJsonPath('data.species', 'cat')
+            ->assertJsonPath('data.breed', 'Ragdoll')
             ->assertJsonPath('data.sex', 'female')
             ->assertJsonPath('data.organization_id', $this->org->id)
             ->assertJsonPath('data.owner_user_id', $this->owner->id);
@@ -61,6 +66,9 @@ class PetCrudTest extends TestCase
         $this->assertDatabaseHas('pets', [
             'name' => 'Mochi',
             'species' => 'cat',
+            'breed' => 'Ragdoll',
+            'pet_type_id' => $this->petTypeId('Cat'),
+            'pet_breed_id' => $this->petBreedId('Cat', 'Ragdoll'),
             'organization_id' => $this->org->id,
             'owner_user_id' => $this->owner->id,
         ]);
@@ -74,7 +82,7 @@ class PetCrudTest extends TestCase
             '/api/v1/pets',
             [
                 'name' => 'Rex',
-                'species' => 'dog',
+                'pet_type_id' => $this->petTypeId('Dog'),
                 'owner_user_id' => $teammate->id,
             ],
             $this->headers(),
@@ -171,15 +179,15 @@ class PetCrudTest extends TestCase
         $this->assertSoftDeleted('pets', ['id' => $pet->id]);
     }
 
-    public function test_store_rejects_invalid_species(): void
+    public function test_store_rejects_invalid_pet_type(): void
     {
         $this->postJson(
             '/api/v1/pets',
-            ['name' => 'Mystery', 'species' => 'dragon'],
+            ['name' => 'Mystery', 'pet_type_id' => 999999],
             $this->headers(),
         )
             ->assertStatus(Response::HTTP_UNPROCESSABLE_ENTITY)
-            ->assertJsonValidationErrors(['species']);
+            ->assertJsonValidationErrors(['pet_type_id']);
     }
 
     public function test_store_rejects_owner_user_id_who_is_not_a_tenant_member(): void
@@ -188,7 +196,11 @@ class PetCrudTest extends TestCase
 
         $this->postJson(
             '/api/v1/pets',
-            ['name' => 'Spy', 'species' => 'cat', 'owner_user_id' => $stranger->id],
+            [
+                'name' => 'Spy',
+                'pet_type_id' => $this->petTypeId('Cat'),
+                'owner_user_id' => $stranger->id,
+            ],
             $this->headers(),
         )
             ->assertStatus(Response::HTTP_UNPROCESSABLE_ENTITY)
@@ -199,7 +211,7 @@ class PetCrudTest extends TestCase
     {
         $this->postJson(
             '/api/v1/pets',
-            ['species' => 'cat'],
+            ['pet_type_id' => $this->petTypeId('Cat')],
             $this->headers(),
         )
             ->assertStatus(Response::HTTP_UNPROCESSABLE_ENTITY)
@@ -225,5 +237,21 @@ class PetCrudTest extends TestCase
         $user->organizations()->attach($this->org->id, ['role_id' => $roleId]);
 
         return $user;
+    }
+
+    private function petTypeId(string $name): int
+    {
+        return PetType::query()->where('name', $name)->firstOrFail()->id;
+    }
+
+    private function petBreedId(string $typeName, string $breedName): int
+    {
+        $typeId = $this->petTypeId($typeName);
+
+        return PetBreed::query()
+            ->where('pet_type_id', $typeId)
+            ->where('name', $breedName)
+            ->firstOrFail()
+            ->id;
     }
 }

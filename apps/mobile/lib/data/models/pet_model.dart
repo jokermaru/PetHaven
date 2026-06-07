@@ -1,3 +1,4 @@
+import '../../core/utils/media_url_resolver.dart';
 import '../../domain/entities/pet.dart';
 
 class PetModel extends Pet {
@@ -7,6 +8,8 @@ class PetModel extends Pet {
     required super.ownerUserId,
     required super.name,
     required super.species,
+    super.petTypeId,
+    super.petBreedId,
     super.breed,
     super.dateOfBirth,
     super.sex,
@@ -20,10 +23,12 @@ class PetModel extends Pet {
     ownerUserId: json['owner_user_id'] as int,
     name: json['name'] as String,
     species: json['species'] as String,
+    petTypeId: json['pet_type_id'] as int?,
+    petBreedId: json['pet_breed_id'] as int?,
     breed: json['breed'] as String?,
     dateOfBirth: json['date_of_birth'] as String?,
     sex: json['sex'] as String? ?? 'unknown',
-    photoUrl: json['photo_url'] as String?,
+    photoUrl: resolveMediaUrl(json['photo_url'] as String?),
     notes: json['notes'] as String?,
   );
 
@@ -32,6 +37,8 @@ class PetModel extends Pet {
     'organization_id': organizationId,
     'owner_user_id': ownerUserId,
     'name': name,
+    if (petTypeId != null) 'pet_type_id': petTypeId,
+    if (petBreedId != null) 'pet_breed_id': petBreedId,
     'species': species,
     if (breed != null) 'breed': breed,
     if (dateOfBirth != null) 'date_of_birth': dateOfBirth,

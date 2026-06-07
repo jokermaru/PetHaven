@@ -7,25 +7,15 @@ namespace App\Models;
 use App\Enums\PetSex;
 use App\Enums\PetSpecies;
 use App\Tenancy\BelongsToTenant;
+use Database\Factories\PetFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
-/**
- * Pet — the canonical tenant-owned aggregate in PetHaven.
- *
- * Multi-tenancy: the {@see BelongsToTenant} trait
- *   1. adds a `tenant` global scope filtering every query by
- *      `organization_id` of the request-scoped tenant, and
- *   2. auto-fills `organization_id` on creation,
- * so callers in a tenant context never have to think about it. To
- * cross tenants in a job/admin task, opt out explicitly via
- * `Pet::withoutGlobalScope('tenant')`.
- */
 class Pet extends Model
 {
-    /** @use HasFactory<\Database\Factories\PetFactory> */
+    /** @use HasFactory<PetFactory> */
     use BelongsToTenant, HasFactory, SoftDeletes;
 
     /** @var list<string> */
@@ -33,6 +23,8 @@ class Pet extends Model
         'organization_id',
         'owner_user_id',
         'name',
+        'pet_type_id',
+        'pet_breed_id',
         'species',
         'breed',
         'date_of_birth',
@@ -54,12 +46,26 @@ class Pet extends Model
     }
 
     /**
-     * The user who owns this pet (the human, not the tenant).
-     *
      * @return BelongsTo<User, static>
      */
     public function owner(): BelongsTo
     {
         return $this->belongsTo(User::class, 'owner_user_id');
+    }
+
+    /**
+     * @return BelongsTo<PetType, static>
+     */
+    public function petType(): BelongsTo
+    {
+        return $this->belongsTo(PetType::class);
+    }
+
+    /**
+     * @return BelongsTo<PetBreed, static>
+     */
+    public function petBreed(): BelongsTo
+    {
+        return $this->belongsTo(PetBreed::class);
     }
 }

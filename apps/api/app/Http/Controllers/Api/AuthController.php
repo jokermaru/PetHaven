@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Auth\ChangePasswordRequest;
 use App\Http\Requests\Auth\LoginRequest;
 use App\Http\Requests\Auth\RegisterRequest;
 use App\Http\Resources\AuthResource;
@@ -26,13 +27,19 @@ class AuthController extends Controller
 {
     public function __construct(
         private readonly AuthService $auth,
-    ) {
-    }
+    ) {}
 
     public function register(RegisterRequest $request): JsonResponse
     {
         $result = $this->auth->register(
-            attributes: $request->only(['name', 'email', 'password']),
+            attributes: $request->only([
+                'name',
+                'username',
+                'personas',
+                'email',
+                'password',
+                'date_of_birth',
+            ]),
             deviceName: $request->string('device_name', 'api')->toString(),
         );
 
@@ -64,16 +71,28 @@ class AuthController extends Controller
     public function me(Request $request): UserResource
     {
         /** @var \App\Models\User $user */
-        $user = $request->user();
+        $user = $request->user()->load('profiles');
 
         return UserResource::make($user);
     }
 
+    public function changePassword(ChangePasswordRequest $request): Response
+    {
+        /** @var \App\Models\User $user */
+        $user = $request->user();
+
+        $this->auth->changePassword(
+            user: $user,
+            currentPassword: $request->string('current_password')->toString(),
+            newPassword: $request->string('password')->toString(),
+        );
+
+        return response()->noContent();
+    }
+
     /**
      * Returns the organisation resolved by the `tenant` middleware
-     * for this request. Useful for clients to confirm "which tenant
-     * am I currently acting on?" — especially when an explicit
-     * `X-Organization-ID` header was sent.
+     * for this request.
      */
     public function currentOrganization(TenantManager $tenant): OrganizationResource
     {

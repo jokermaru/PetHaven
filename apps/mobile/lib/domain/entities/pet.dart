@@ -5,6 +5,8 @@ class Pet {
     required this.ownerUserId,
     required this.name,
     required this.species,
+    this.petTypeId,
+    this.petBreedId,
     this.breed,
     this.dateOfBirth,
     this.sex = 'unknown',
@@ -17,6 +19,8 @@ class Pet {
   final int ownerUserId;
   final String name;
   final String species;
+  final int? petTypeId;
+  final int? petBreedId;
   final String? breed;
   final String? dateOfBirth;
   final String sex;

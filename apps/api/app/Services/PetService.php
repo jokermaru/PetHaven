@@ -5,30 +5,20 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Models\Pet;
+use App\Models\PetBreed;
+use App\Models\PetType;
 use App\Models\User;
 use App\Repositories\Contracts\PetRepositoryInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 
-/**
- * Business logic for the Pet aggregate.
- *
- * Tenant scoping is enforced at the model layer
- * (see {@see \App\Tenancy\BelongsToTenant}):
- *  - reads are auto-filtered by `organization_id`;
- *  - `organization_id` is auto-populated on create from the request tenant.
- *
- * The service still owns:
- *  - defaulting the owner to the acting user when one isn't supplied;
- *  - wrapping multi-step writes in transactions;
- *  - the future home of the `PetCreated` event (CLAUDE.md > EVENTS).
- */
 class PetService extends BaseService
 {
     public function __construct(
         private readonly PetRepositoryInterface $pets,
-    ) {
-    }
+        private readonly PetPhotoUploadService $photos,
+    ) {}
 
     public function paginate(int $perPage = 15): LengthAwarePaginator
     {
@@ -44,25 +34,16 @@ class PetService extends BaseService
     }
 
     /**
-     * Create a pet inside the current tenant.
-     *
-     * `organization_id` is auto-populated by the BelongsToTenant trait
-     * from the resolved tenant on the request — callers should never
-     * pass it (and clients can never spoof it). `owner_user_id`
-     * defaults to the acting user when omitted, so the common
-     * "I'm registering my own pet" flow needs no extra fields.
-     *
      * @param  array<string, mixed>  $attributes
      */
     public function create(array $attributes, User $actingUser): Pet
     {
         return DB::transaction(function () use ($attributes, $actingUser): Pet {
             $attributes['owner_user_id'] ??= $actingUser->id;
+            $attributes = $this->withReferenceNames($attributes);
 
             /** @var Pet $pet */
             $pet = $this->pets->create($attributes);
-
-            // Future: event(new PetCreated($pet)) per CLAUDE.md > EVENTS.
 
             return $pet;
         });
@@ -73,6 +54,8 @@ class PetService extends BaseService
      */
     public function update(int $id, array $attributes): Pet
     {
+        $attributes = $this->withReferenceNames($attributes);
+
         /** @var Pet $pet */
         $pet = $this->pets->update($id, $attributes);
 
@@ -82,5 +65,54 @@ class PetService extends BaseService
     public function delete(int $id): bool
     {
         return $this->pets->delete($id);
+    }
+
+    public function uploadPhoto(int $id, UploadedFile $file): Pet
+    {
+        $pet = $this->getById($id);
+        $photoUrl = $this->photos->upload($pet, $file);
+
+        /** @var Pet $updated */
+        $updated = $this->pets->update($id, ['photo_url' => $photoUrl]);
+
+        return $updated;
+    }
+
+    public function deletePhoto(int $id): Pet
+    {
+        $pet = $this->getById($id);
+        $this->photos->delete($pet);
+
+        /** @var Pet $updated */
+        $updated = $this->pets->update($id, ['photo_url' => null]);
+
+        return $updated;
+    }
+
+    /**
+     * @param  array<string, mixed>  $attributes
+     * @return array<string, mixed>
+     */
+    private function withReferenceNames(array $attributes): array
+    {
+        if (array_key_exists('pet_type_id', $attributes)) {
+            /** @var PetType $petType */
+            $petType = PetType::query()->findOrFail($attributes['pet_type_id']);
+            $attributes['species'] = strtolower($petType->name);
+        }
+
+        if (array_key_exists('pet_breed_id', $attributes)) {
+            if ($attributes['pet_breed_id'] === null) {
+                $attributes['breed'] = null;
+
+                return $attributes;
+            }
+
+            /** @var PetBreed $petBreed */
+            $petBreed = PetBreed::query()->findOrFail($attributes['pet_breed_id']);
+            $attributes['breed'] = $petBreed->name;
+        }
+
+        return $attributes;
     }
 }

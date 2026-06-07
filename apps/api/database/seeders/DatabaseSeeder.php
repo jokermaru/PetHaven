@@ -20,6 +20,8 @@ class DatabaseSeeder extends Seeder
     {
         $this->call([
             RolesAndPermissionsSeeder::class,
+            PetTypesSeeder::class,
+            PetBreedsSeeder::class,
             LocalAdminSeeder::class,
             LocalAdminPetSeeder::class,
         ]);

@@ -3,12 +3,13 @@
 namespace App\Models;
 
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
-use App\Tenancy\TenantManager;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use App\Tenancy\TenantManager;
 use Laravel\Sanctum\HasApiTokens;
 
 class User extends Authenticatable
@@ -23,6 +24,9 @@ class User extends Authenticatable
      */
     protected $fillable = [
         'name',
+        'username',
+        'avatar_url',
+        'date_of_birth',
         'email',
         'password',
         'current_organization_id',
@@ -47,6 +51,7 @@ class User extends Authenticatable
     {
         return [
             'email_verified_at' => 'datetime',
+            'date_of_birth' => 'date',
             'password' => 'hashed',
         ];
     }
@@ -57,6 +62,14 @@ class User extends Authenticatable
      *
      * @return BelongsToMany<Organization>
      */
+    /**
+     * @return HasMany<UserProfile>
+     */
+    public function profiles(): HasMany
+    {
+        return $this->hasMany(UserProfile::class);
+    }
+
     public function organizations(): BelongsToMany
     {
         return $this->belongsToMany(Organization::class, 'organization_users')
@@ -65,9 +78,8 @@ class User extends Authenticatable
     }
 
     /**
-     * The organisation the user is currently acting on. Updated by a
-     * "switch organisation" endpoint (future ticket); used as the
-     * fallback when no `X-Organization-ID` header is present.
+     * UI preference for which organization the user last selected.
+     * Not a security boundary — membership is always checked explicitly.
      *
      * @return BelongsTo<Organization, User>
      */
@@ -77,8 +89,7 @@ class User extends Authenticatable
     }
 
     /**
-     * Membership check used by the {@see \App\Http\Middleware\ResolveTenant}
-     * middleware. Hits the pivot table, never trusts client input.
+     * Membership check against the organization_users pivot.
      */
     public function belongsToOrganization(int $organizationId): bool
     {
@@ -101,10 +112,6 @@ class User extends Authenticatable
     }
 
     /**
-     * Per-request memo of "permissions this user has in this tenant",
-     * keyed by organisation id. Avoids re-querying the role+permission
-     * tables on every middleware/policy check.
-     *
      * @var array<int, array<int, true>>
      */
     private array $permissionCache = [];
@@ -114,8 +121,6 @@ class User extends Authenticatable
      *
      * Resolution order: explicit `$organization` argument → current
      * tenant resolved by the `tenant` middleware via {@see TenantManager}.
-     * Returns false (not throw) when no tenant context is available —
-     * keep middleware in charge of producing the right HTTP response.
      */
     public function hasPermission(string $permissionSlug, ?Organization $organization = null): bool
     {

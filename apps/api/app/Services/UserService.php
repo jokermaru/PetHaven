@@ -4,12 +4,13 @@ declare(strict_types=1);
 
 namespace App\Services;
 
-use App\Models\Organization;
-use App\Models\Role;
 use App\Models\User;
+use App\Models\UserProfile;
 use App\Repositories\Contracts\UserRepositoryInterface;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Business logic for the User aggregate.
@@ -23,6 +24,8 @@ class UserService extends BaseService
 {
     public function __construct(
         private readonly UserRepositoryInterface $users,
+        private readonly AvatarUploadService $avatars,
+        private readonly OrganizationService $organizations,
     ) {}
 
     public function getById(int $id): User
@@ -30,7 +33,7 @@ class UserService extends BaseService
         /** @var User $user */
         $user = $this->users->findOrFail($id);
 
-        return $user;
+        return $user->load('profiles');
     }
 
     public function getByEmail(string $email): ?User
@@ -39,28 +42,23 @@ class UserService extends BaseService
     }
 
     /**
-     * @param  array{name: string, email: string, password: string}  $attributes
+     * @param  array{name: string, username: string, email: string, password: string, personas?: list<string>}  $attributes
      */
     public function register(array $attributes): User
     {
         return DB::transaction(function () use ($attributes): User {
+            $personas = $attributes['personas'] ?? [];
+            unset($attributes['personas']);
+
             /** @var User $user */
             $user = $this->users->create($attributes);
-
-            $organization = Organization::query()->create([
-                'name' => "{$user->name}'s Organization",
-                'slug' => $this->uniqueOrganizationSlug($user->name),
-            ]);
-
-            $ownerRole = Role::query()->where('slug', 'owner')->firstOrFail();
-            $user->organizations()->attach($organization->id, ['role_id' => $ownerRole->id]);
-            $user->current_organization_id = $organization->id;
-            $user->save();
+            $this->syncPersonas($user, $personas);
+            $this->organizations->createForOwner($user, "{$user->name}'s Organization");
 
             // Future: dispatch UserRegistered event so downstream
             // services (billing, community, …) can react asynchronously.
 
-            return $user;
+            return $user->load('profiles');
         });
     }
 
@@ -69,23 +67,71 @@ class UserService extends BaseService
      */
     public function updateProfile(int $id, array $attributes): User
     {
-        /** @var User $user */
-        $user = $this->users->update($id, $attributes);
+        return DB::transaction(function () use ($id, $attributes): User {
+            $personas = $attributes['personas'] ?? null;
+            unset($attributes['personas']);
 
-        return $user;
+            /** @var User $user */
+            $user = $this->users->update($id, $attributes);
+
+            if ($personas !== null) {
+                $this->syncPersonas($user, $personas);
+            }
+
+            return $user->load('profiles');
+        });
     }
 
-    private function uniqueOrganizationSlug(string $name): string
+    public function uploadAvatar(User $user, UploadedFile $file): User
     {
-        $base = Str::slug($name) ?: 'organization';
-        $slug = $base;
-        $suffix = 2;
+        $avatarUrl = $this->avatars->upload($user, $file);
 
-        while (Organization::query()->where('slug', $slug)->exists()) {
-            $slug = "{$base}-{$suffix}";
-            $suffix++;
+        /** @var User $updated */
+        $updated = $this->users->update($user->id, ['avatar_url' => $avatarUrl]);
+
+        return $updated->load('profiles');
+    }
+
+    public function deleteAvatar(User $user): User
+    {
+        $this->avatars->delete($user);
+
+        /** @var User $updated */
+        $updated = $this->users->update($user->id, ['avatar_url' => null]);
+
+        return $updated->load('profiles');
+    }
+
+    public function changePassword(User $user, string $currentPassword, string $newPassword): void
+    {
+        if (! Hash::check($currentPassword, $user->password)) {
+            throw ValidationException::withMessages([
+                'current_password' => [__('The provided password is incorrect.')],
+            ]);
         }
 
-        return $slug;
+        $user->password = $newPassword;
+        $user->save();
     }
+
+    /**
+     * @param  list<string>  $personas
+     */
+    private function syncPersonas(User $user, array $personas): void
+    {
+        $normalized = collect($personas)
+            ->map(fn (string $persona): string => strtolower($persona))
+            ->unique()
+            ->values()
+            ->all();
+
+        $user->profiles()
+            ->whereNotIn('profile_type', $normalized)
+            ->delete();
+
+        foreach ($normalized as $persona) {
+            $user->profiles()->firstOrCreate(['profile_type' => $persona]);
+        }
+    }
+
 }

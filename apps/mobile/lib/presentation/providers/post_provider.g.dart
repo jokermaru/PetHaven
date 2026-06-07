@@ -86,7 +86,7 @@ final class PostsProvider
   }
 }
 
-String _$postsHash() => r'6540aa146bf3b4b3bf6763bf99f488e8bae7d4be';
+String _$postsHash() => r'cb8e23e4b6a82b893d229002c166ef0be1705aa7';
 
 @ProviderFor(post)
 final postProvider = PostFamily._();

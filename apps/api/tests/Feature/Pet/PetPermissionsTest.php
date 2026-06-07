@@ -6,8 +6,10 @@ namespace Tests\Feature\Pet;
 
 use App\Models\Organization;
 use App\Models\Pet;
+use App\Models\PetType;
 use App\Models\Role;
 use App\Models\User;
+use Database\Seeders\RolesAndPermissionsSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Symfony\Component\HttpFoundation\Response;
 use Tests\TestCase;
@@ -15,7 +17,7 @@ use Tests\TestCase;
 /**
  * Verifies the per-verb `permission:<slug>_pet` middleware on
  * `/api/v1/pets`. Maps directly to the role→permission matrix in
- * {@see \Database\Seeders\RolesAndPermissionsSeeder}:
+ * {@see RolesAndPermissionsSeeder}:
  *
  *   |              | create_pet | update_pet | delete_pet |
  *   |--------------|:----------:|:----------:|:----------:|
@@ -44,7 +46,7 @@ class PetPermissionsTest extends TestCase
     public function test_unauthenticated_request_is_rejected_with_401(): void
     {
         $this->getJson('/api/v1/pets')->assertStatus(Response::HTTP_UNAUTHORIZED);
-        $this->postJson('/api/v1/pets', ['name' => 'X', 'species' => 'cat'])
+        $this->postJson('/api/v1/pets', ['name' => 'X', 'pet_type_id' => $this->petTypeId('Cat')])
             ->assertStatus(Response::HTTP_UNAUTHORIZED);
     }
 
@@ -57,7 +59,7 @@ class PetPermissionsTest extends TestCase
         // create_pet — allowed
         $created = $this->postJson(
             '/api/v1/pets',
-            ['name' => 'Whiskers', 'species' => 'cat'],
+            ['name' => 'Whiskers', 'pet_type_id' => $this->petTypeId('Cat')],
             $headers,
         )->assertStatus(Response::HTTP_CREATED);
 
@@ -85,7 +87,7 @@ class PetPermissionsTest extends TestCase
 
         $petId = $this->postJson(
             '/api/v1/pets',
-            ['name' => 'Storm', 'species' => 'dog'],
+            ['name' => 'Storm', 'pet_type_id' => $this->petTypeId('Dog')],
             $headers,
         )
             ->assertStatus(Response::HTTP_CREATED)
@@ -133,5 +135,10 @@ class PetPermissionsTest extends TestCase
         $user->organizations()->attach($this->org->id, ['role_id' => $roleId]);
 
         return $user;
+    }
+
+    private function petTypeId(string $name): int
+    {
+        return PetType::query()->where('name', $name)->firstOrFail()->id;
     }
 }
